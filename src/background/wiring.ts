@@ -45,8 +45,11 @@ export interface InlineRoutes {
   open(sender: Sender, request: InlineOpenRequest): Promise<InlineOpenAnswer>;
   /** Synchronous pre-check: the sender may be the extension window opened for the inline menu. */
   mayBeWindow(sender: Sender): boolean;
-  /** The extension window's gate; the window then sends the popup's requests. */
-  admit(sender: Sender, request: Request): Promise<boolean>;
+  /**
+   * The extension window's gate; the window then sends the popup's requests. Resolves to the window's own key, or
+   * null to refuse.
+   */
+  admit(sender: Sender, request: Request): Promise<string | null>;
 }
 
 export interface MessageRuntime {
@@ -65,7 +68,11 @@ export interface MessageRuntime {
  * request's shape, gets no answer at all; a window request that `admit` refuses gets an empty answer (the decision
  * is asynchronous).
  */
-export function listen(runtime: MessageRuntime, handle: (request: Request) => Promise<Response>,
+/** Which UI sent a request: each has its own view and candidates, so a click acts on the tab that UI showed. */
+export const TOOLBAR_POPUP = 'popup';
+export const OPTIONS_PAGE = 'options';
+
+export function listen(runtime: MessageRuntime, handle: (request: Request, ui: string) => Promise<Response>,
   afterEach: () => void = () => undefined, inline?: InlineRoutes): void {
   const popupUrl = runtime.getURL('popup.html');
   const optionsUrl = runtime.getURL('options.html');
@@ -84,7 +91,7 @@ export function listen(runtime: MessageRuntime, handle: (request: Request) => Pr
       if (request === null || (!fromPopup && !OPTIONS_REQUESTS.has(request.type))) {
         return false;
       }
-      run(() => handle(request), sendResponse);
+      run(() => handle(request, fromPopup ? TOOLBAR_POPUP : OPTIONS_PAGE), sendResponse);
       return true;
     }
     if (inline === undefined) {
@@ -95,7 +102,10 @@ export function listen(runtime: MessageRuntime, handle: (request: Request) => Pr
       if (request === null) {
         return false;
       }
-      run(async () => ((await inline.admit(sender, request)) ? handle(request) : {}), sendResponse);
+      run(async () => {
+        const ui = await inline.admit(sender, request);
+        return ui === null ? {} : handle(request, ui);
+      }, sendResponse);
       return true;
     }
     if (inline.isFromPage(sender)) {
@@ -110,6 +120,33 @@ export function listen(runtime: MessageRuntime, handle: (request: Request) => Pr
     }
     return false;
   });
+}
+
+/**
+ * One handler (a Controller) per UI, made on first use: the toolbar popup, the options page, and each extension
+ * window of the inline menu. Each keeps the view and the candidates it showed, so a Fill always acts on the tab
+ * that UI viewed, never on one another UI viewed in between.
+ */
+export function perUi<T>(make: () => T): { get(ui: string): T; prune(open: ReadonlySet<string>): void } {
+  const all = new Map<string, T>();
+  return {
+    get(ui) {
+      let c = all.get(ui);
+      if (c === undefined) {
+        c = make();
+        all.set(ui, c);
+      }
+      return c;
+    },
+    /** Drops the state of extension windows that are no longer open. */
+    prune(open) {
+      for (const key of [...all.keys()]) {
+        if (key.startsWith('window:') && !open.has(key)) {
+          all.delete(key);
+        }
+      }
+    },
+  };
 }
 
 /** The part of `scripting` the injector uses. */

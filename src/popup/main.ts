@@ -1,7 +1,7 @@
 import type { Request, Response } from '../shared/messages';
 import { extensionApi } from '../shared/env';
 import { applyTheme, loadSettings } from '../shared/settings';
-import { Popup } from './app';
+import { ACTION_DELAY_MS, Popup } from './app';
 import { targetTab } from './target';
 
 async function main(): Promise<void> {
@@ -20,6 +20,18 @@ async function main(): Promise<void> {
     tabId,
     send: (request: Request) => api.runtime.sendMessage<Request, Response>(request),
     close: () => window.close(),
+    guard: {
+      delayMs: ACTION_DELAY_MS,
+      now: () => performance.now(),
+      focused: () => document.hasFocus(),
+      later: (fn, ms) => {
+        setTimeout(fn, ms);
+      },
+      watchFocus: (fn) => {
+        window.addEventListener('focus', () => fn(true));
+        window.addEventListener('blur', () => fn(false));
+      },
+    },
     openSettings: () => {
       void api.runtime.openOptionsPage().finally(() => window.close());
     },

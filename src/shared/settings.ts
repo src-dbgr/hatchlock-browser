@@ -3,12 +3,19 @@
  * with this browser profile like the pairing). It holds switches and the appearance only, never a secret, a
  * candidate or a URL. Whatever is read is validated: an unknown version, a value of the wrong type or an unknown
  * choice falls back to the default, and unknown keys are dropped.
+ *
+ * `storage.local` is reachable by the extension's content scripts, and while the inline menu is on one runs in
+ * every http(s) page: a compromised page renderer could read or change these settings. So no setting may weaken a
+ * security check. None does: the switches can only turn a feature off (the fills, the inline menu) or on where the
+ * feature still needs the user's click in the extension's own UI and, for the inline menu, a permission the
+ * browser grants only on the user's own click; the theme changes colours. Secrets and the pairing are not here
+ * (bridge/pairing-store.ts).
  */
 
 export type Theme = 'auto' | 'dark' | 'light';
 
 export interface Settings {
-  readonly version: 1;
+  readonly version: 2;
   /** *Fill* writes username and password into the page. Off: the background refuses (FILL_LOGINS_OFF). */
   readonly fillLogins: boolean;
   /** *Fill code* writes the one-time code into the page. Off: the background refuses (FILL_CODES_OFF). */
@@ -29,13 +36,19 @@ export interface Settings {
   readonly theme: Theme;
 }
 
-export const SETTINGS_VERSION = 1;
+export const SETTINGS_VERSION = 2;
 
 /** The key in `storage.local`. */
 export const SETTINGS_KEY = 'settings';
 
+/**
+ * The key in `storage.local` where the background writes whether the inline menu is in effect (on and permitted),
+ * after every change of either. The menu's content scripts in open pages remove their button when it turns false.
+ */
+export const INLINE_ACTIVE_KEY = 'inlineMenuActive';
+
 export const DEFAULT_SETTINGS: Settings = Object.freeze({
-  version: 1,
+  version: 2,
   fillLogins: true,
   fillCodes: true,
   inlineMenu: false,
@@ -64,7 +77,8 @@ export function parseSettings(value: unknown): Settings {
   // own properties only: nothing inherited counts
   const own = (name: string): unknown => (Object.hasOwn(value, name) ? (value as Record<string, unknown>)[name]
     : undefined);
-  if (own('version') !== SETTINGS_VERSION) {
+  const version = own('version');
+  if (version !== SETTINGS_VERSION && version !== 1) {
     return DEFAULT_SETTINGS;
   }
   const bool = (name: Switch): boolean => {
@@ -73,10 +87,11 @@ export function parseSettings(value: unknown): Settings {
   };
   const theme = own('theme');
   return {
-    version: 1,
+    version: 2,
     fillLogins: bool('fillLogins'),
     fillCodes: bool('fillCodes'),
-    inlineMenu: bool('inlineMenu'),
+    // version 1 stored the old default (on) for a menu that did not exist yet: never the user's consent to it
+    inlineMenu: version === 1 ? false : bool('inlineMenu'),
     copyCodeAfterFill: bool('copyCodeAfterFill'),
     cards: bool('cards'),
     identities: bool('identities'),

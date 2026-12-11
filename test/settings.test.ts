@@ -16,18 +16,18 @@ function area(initial: Record<string, unknown> = {}): SettingsArea & { items: Re
 
 describe('settings', () => {
   it('defaults: fill logins and codes on, inline menu off, copy after fill off, cards and identities on, auto', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ version: 1, fillLogins: true, fillCodes: true, inlineMenu: false,
+    expect(DEFAULT_SETTINGS).toEqual({ version: 2, fillLogins: true, fillCodes: true, inlineMenu: false,
       copyCodeAfterFill: false, cards: true, identities: true, theme: 'auto' });
     expect(Object.isFrozen(DEFAULT_SETTINGS)).toBe(true);
   });
 
   it('reads a valid object as it is', () => {
-    const stored = { version: 1, fillLogins: false, fillCodes: false, inlineMenu: true, copyCodeAfterFill: true,
+    const stored = { version: 2, fillLogins: false, fillCodes: false, inlineMenu: true, copyCodeAfterFill: true,
       cards: false, identities: false, theme: 'dark' };
     expect(parseSettings(stored)).toEqual(stored);
   });
 
-  for (const value of [undefined, null, 'x', 42, true, [], [1], { version: 2, fillLogins: false },
+  for (const value of [undefined, null, 'x', 42, true, [], [1], { version: 3, fillLogins: false },
     { fillLogins: false }, { version: '1', fillLogins: false }]) {
     it(`falls back to the defaults for ${JSON.stringify(value)}`, () => {
       expect(parseSettings(value)).toEqual(DEFAULT_SETTINGS);
@@ -76,6 +76,10 @@ describe('inline menu in effect', () => {
 
   it('an existing user who never chose keeps it off (no new permission is asked for by an update)', () => {
     expect(parseSettings({ version: 1, fillLogins: true }).inlineMenu).toBe(false);
+    // version 1 stored the old default "on" whenever anything was saved: that is migrated to off, the rest kept
+    expect(parseSettings({ version: 1, inlineMenu: true, fillCodes: false, theme: 'dark' })).toEqual({
+      ...DEFAULT_SETTINGS, fillCodes: false, theme: 'dark' });
+    expect(parseSettings({ version: 2, inlineMenu: true }).inlineMenu).toBe(true);
   });
 });
 

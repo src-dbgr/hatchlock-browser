@@ -27,6 +27,8 @@ async function open(view: View): Promise<void> {
   answer = (request) => (request.type === 'view' ? { view } : first(request));
   document.body.innerHTML = '<main id="app"></main>';
   const popup = new Popup({ root: document.getElementById('app')!, tabId: 3, close, openSettings,
+    // no delay here; the guard's own tests are in 'the action guard'
+    guard: { delayMs: 0, now: () => 0, focused: () => true, later: () => undefined, watchFocus: () => undefined },
     send: async (request) => {
       requests.push(request);
       return answer(request);
@@ -275,4 +277,99 @@ describe('settings link', () => {
       expect(requests.map((r) => r.type)).toEqual(['view']);
     });
   }
+});
+
+describe('the action guard (click timing)', () => {
+  let now: number;
+  let focused: boolean;
+  let timers: { at: number; fn: () => void }[];
+  let focus: (f: boolean) => void;
+
+  async function openGuarded(view: View): Promise<void> {
+    now = 1000;
+    focused = true;
+    timers = [];
+    answer = (request) => (request.type === 'view' ? { view } : { outcome: { kind: 'done', what: 'copied' } });
+    document.body.innerHTML = '<main id="app"></main>';
+    const popup = new Popup({ root: document.getElementById('app')!, tabId: 3, close, openSettings,
+      guard: { delayMs: 600, now: () => now, focused: () => focused,
+        later: (fn, ms) => timers.push({ at: now + ms, fn }),
+        watchFocus: (fn) => {
+          focus = (f) => {
+            focused = f;
+            fn(f);
+          };
+        } },
+      send: async (request) => {
+        requests.push(request);
+        return answer(request);
+      } });
+    await popup.start();
+  }
+
+  function advance(ms: number): void {
+    now += ms;
+    for (const t of timers.filter((t) => t.at <= now)) {
+      timers.splice(timers.indexOf(t), 1);
+      t.fn();
+    }
+  }
+
+  const fill = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>('button', { name: 'Fill' });
+  const fills = (): Request[] => requests.filter((r) => r.type !== 'view');
+
+  it('Fill, Fill code, Copy code and Disconnect are disabled and ignored for 600 ms after the list appears', async () => {
+    await openGuarded(readyView([candidate({ hasTotp: true })]));
+    for (const name of ['Fill', 'Fill code', 'Copy code', 'Disconnect this browser']) {
+      const b = screen.getByRole<HTMLButtonElement>('button', { name });
+      expect(b.disabled, name).toBe(true);
+      // a click event reaching a disabled button anyway (dispatched) does nothing either
+      b.disabled = false;
+      fireEvent.click(b);
+      b.disabled = true;
+    }
+    expect(fills()).toEqual([]);
+    advance(599);
+    expect(fill().disabled).toBe(true);
+    advance(1);
+    expect(fill().disabled).toBe(false);
+    fireEvent.click(fill());
+    expect(fills()).toEqual([{ type: 'fill', instance: A, ref: 'ref-1', confirmed: false }]);
+  });
+
+  it('without the focus nothing is armed; regaining the focus restarts the time', async () => {
+    await openGuarded(readyView([candidate()]));
+    advance(1000);
+    expect(fill().disabled).toBe(false);
+    focus(false);
+    expect(fill().disabled).toBe(true);
+    fireEvent.click(fill());
+    focus(true);
+    fireEvent.click(fill());
+    advance(300);
+    fireEvent.click(fill());
+    expect(fills()).toEqual([]);
+    advance(300);
+    fireEvent.click(fill());
+    expect(fills()).toHaveLength(1);
+  });
+
+  it('a re-render (the confirmation of a site match) restarts the time', async () => {
+    await openGuarded(readyView([candidate({ match: 'site', matchedHost: 'login.example.com' })]));
+    advance(600);
+    fireEvent.click(fill());
+    // the confirmation appeared: its Fill waits again
+    expect(fill().disabled).toBe(true);
+    fireEvent.click(fill());
+    expect(fills()).toEqual([]);
+    advance(600);
+    fireEvent.click(fill());
+    expect(fills()).toEqual([{ type: 'fill', instance: A, ref: 'ref-1', confirmed: true }]);
+  });
+
+  it('actions that do not touch the page are not delayed (Settings)', async () => {
+    await openGuarded(readyView([candidate()]));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(openSettings).toHaveBeenCalled();
+  });
 });

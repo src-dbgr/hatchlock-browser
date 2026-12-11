@@ -23,13 +23,16 @@
  *   popovers; scrolling and resizing); a change of the host that is not ours (style, attribute, `hidePopover`)
  *   takes the button away until the field is focused again, any other relevant change restarts the display time;
  * - a click counts only if it is trusted (`isTrusted`), lands on the button, and comes at least
- *   `MIN_DISPLAY_MS` after the button last appeared, moved or changed (click timing).
+ *   `MIN_DISPLAY_MS` after the button last appeared, moved or changed, or the page's window got the focus back
+ *   (click timing); while the window has no focus there is no button;
+ * - every DOM method and accessor comes from the prototypes (dom.ts: DOM clobbering), and a check that throws
+ *   counts as failed.
  *
  * The page can still keep the button from working (availability) or make it appear when the user is about to
  * click elsewhere: the click then opens the Hatchlock popup, which shows what it would fill and where.
  */
 
-import type { Anchor } from '../shared/messages';
+import { dom, knowsSelector, shadowRootOf } from './dom';
 import { loginFieldOf } from './fields';
 
 /** The button's size in CSS pixels. */
@@ -44,8 +47,8 @@ const MIN_FIELD = 8;
 export interface InlineEnv {
   readonly win: Window & typeof globalThis;
   readonly doc: Document;
-  /** Asks the background to open the extension's UI. */
-  send(anchor: Anchor | null): Promise<unknown>;
+  /** Asks the background to open the extension's UI. It sends nothing of the page, not even a position. */
+  send(): Promise<unknown>;
   now(): number;
   /** Whether the browser generated the event (tests replace it: jsdom cannot make a trusted event). */
   readonly isTrusted?: ((event: Event) => boolean) | undefined;
@@ -76,6 +79,11 @@ button:hover { background: #0c5a51; }
 button:focus-visible { outline: 2px solid #3fb6a5; outline-offset: 2px; }
 svg { width: 14px; height: 14px; pointer-events: none; fill: currentColor; }
 `;
+
+/** The selectors of elements in the top layer that may paint over the button. */
+const TOP_LAYER = [':popover-open', 'dialog:modal', ':fullscreen', 'select:open'];
+/** The most elements the search for top-layer elements in shadow trees looks at (Firefox). */
+export const SHADOW_SCAN_LIMIT = 20_000;
 
 /** A rectangle in viewport coordinates. */
 interface Box {
@@ -139,6 +147,8 @@ export class InlineMenu {
   private dismissed = false;
   private ourToggle = false;
   private refocusing = false;
+  /** In `show()`: the checks that are too costly for every update (the shadow-tree search) run as well. */
+  private showing = false;
   /** Every host we made, also the ones already taken away (their late `toggle` events are ours). */
   private readonly ours = new WeakSet<Element>();
   private lastSend = Number.NEGATIVE_INFINITY;
@@ -177,15 +187,17 @@ export class InlineMenu {
       return false;
     }
     this.running = true;
-    doc.addEventListener('focusin', this.onFocusIn, true);
-    doc.addEventListener('focusout', this.onFocusOut, true);
-    doc.addEventListener('keydown', this.onKeyDown, true);
-    doc.addEventListener('toggle', this.onToggleElsewhere, true);
-    doc.addEventListener('fullscreenchange', this.onLayout, true);
-    doc.addEventListener('visibilitychange', this.onVisibility, true);
-    win.addEventListener('scroll', this.onLayout, { capture: true, passive: true });
-    win.addEventListener('resize', this.onLayout, { passive: true });
-    const active = doc.activeElement;
+    dom.listen(doc, 'focusin', this.onFocusIn, true);
+    dom.listen(doc, 'focusout', this.onFocusOut, true);
+    dom.listen(doc, 'keydown', this.onKeyDown, true);
+    dom.listen(doc, 'toggle', this.onToggleElsewhere, true);
+    dom.listen(doc, 'fullscreenchange', this.onLayout, true);
+    dom.listen(doc, 'visibilitychange', this.onVisibility, true);
+    dom.listen(win, 'scroll', this.onLayout, { capture: true, passive: true });
+    dom.listen(win, 'resize', this.onLayout, { passive: true });
+    dom.listen(win, 'focus', this.onWindowFocus);
+    dom.listen(win, 'blur', this.onWindowBlur);
+    const active = dom.activeElement(doc);
     if (active instanceof win.HTMLInputElement) {
       this.focus(active);
     }
@@ -198,14 +210,16 @@ export class InlineMenu {
     this.running = false;
     this.hide();
     this.field = null;
-    doc.removeEventListener('focusin', this.onFocusIn, true);
-    doc.removeEventListener('focusout', this.onFocusOut, true);
-    doc.removeEventListener('keydown', this.onKeyDown, true);
-    doc.removeEventListener('toggle', this.onToggleElsewhere, true);
-    doc.removeEventListener('fullscreenchange', this.onLayout, true);
-    doc.removeEventListener('visibilitychange', this.onVisibility, true);
-    win.removeEventListener('scroll', this.onLayout, { capture: true });
-    win.removeEventListener('resize', this.onLayout);
+    dom.unlisten(doc, 'focusin', this.onFocusIn, true);
+    dom.unlisten(doc, 'focusout', this.onFocusOut, true);
+    dom.unlisten(doc, 'keydown', this.onKeyDown, true);
+    dom.unlisten(doc, 'toggle', this.onToggleElsewhere, true);
+    dom.unlisten(doc, 'fullscreenchange', this.onLayout, true);
+    dom.unlisten(doc, 'visibilitychange', this.onVisibility, true);
+    dom.unlisten(win, 'scroll', this.onLayout, { capture: true });
+    dom.unlisten(win, 'resize', this.onLayout);
+    dom.unlisten(win, 'focus', this.onWindowFocus);
+    dom.unlisten(win, 'blur', this.onWindowBlur);
   }
 
   /** Where the button is now (viewport coordinates), null while hidden. */
@@ -281,15 +295,28 @@ export class InlineMenu {
     }
   };
 
+  /** The page's window got the focus back (from another window, possibly opened by the page): the clock restarts. */
+  private readonly onWindowFocus = (): void => {
+    if (this.shown) {
+      this.visibleSince = this.env.now();
+    }
+    this.onLayout();
+  };
+
+  /** The page's window lost the focus: no button meanwhile. */
+  private readonly onWindowBlur = (): void => {
+    this.hide();
+  };
+
   private readonly onVisibility = (): void => {
-    if (this.env.doc.visibilityState !== 'visible') {
+    if (dom.visibilityState(this.env.doc) !== 'visible') {
       this.hide();
     }
   };
 
   /** Gives the field the focus back without that counting as the user focusing it again. */
   private refocus(field: HTMLInputElement): void {
-    if (this.env.doc.activeElement === field) {
+    if (dom.activeElement(this.env.doc) === field) {
       return;
     }
     this.refocusing = true;
@@ -361,11 +388,11 @@ export class InlineMenu {
   private show(box: Box): void {
     this.hide();
     const { doc, win } = this.env;
-    const host = doc.createElement('div');
+    const host = dom.createElement(doc, 'div');
     host.setAttribute('popover', 'manual');
     const root = host.attachShadow({ mode: 'closed' });
     this.positionSheet = this.styles(root);
-    const button = doc.createElement('button');
+    const button = dom.createElement(doc, 'button') as HTMLButtonElement;
     button.type = 'button';
     button.setAttribute('aria-label', LABEL);
     button.title = 'Hatchlock';
@@ -380,7 +407,7 @@ export class InlineMenu {
     this.host = host;
     this.button = button;
     this.place(box);
-    doc.documentElement.append(host);
+    dom.documentElement(doc).append(host);
     this.ourToggle = true;
     try {
       host.showPopover();
@@ -398,12 +425,12 @@ export class InlineMenu {
     this.mutations = new win.MutationObserver((records) => {
       this.onMutations(records);
     });
-    this.mutations.observe(doc.documentElement, { attributes: true, subtree: true,
+    this.mutations.observe(dom.documentElement(doc), { attributes: true, subtree: true,
       attributeFilter: ['style', 'class', 'hidden', 'open', 'popover', 'inert', 'dir'] });
     this.children = new win.MutationObserver((records) => {
       this.onMutations(records);
     });
-    this.children.observe(doc.documentElement, { childList: true });
+    this.children.observe(dom.documentElement(doc), { childList: true });
     if (this.hasV2) {
       this.intersections = new win.IntersectionObserver((entries) => {
         for (const entry of entries) {
@@ -415,8 +442,13 @@ export class InlineMenu {
       }, { trackVisibility: true, delay: 100 } as IntersectionObserverInit);
       this.intersections.observe(host);
     }
-    if (!this.buttonVisible(false)) {
-      this.hide();
+    this.showing = true;
+    try {
+      if (!this.buttonVisible(false)) {
+        this.hide();
+      }
+    } finally {
+      this.showing = false;
     }
   }
 
@@ -437,7 +469,7 @@ export class InlineMenu {
     if (host !== null) {
       this.ourToggle = true;
       try {
-        if (host.matches(':popover-open')) {
+        if (!knowsSelector(this.env.doc, ':popover-open') || dom.matches(host, ':popover-open')) {
           host.hidePopover();
         }
       } catch {
@@ -474,9 +506,9 @@ export class InlineMenu {
       }
       return { set: (left, top) => pos.replaceSync(position(left, top)) };
     } catch {
-      const base = doc.createElement('style');
+      const base = dom.createElement(doc, 'style');
       base.textContent = STYLE;
-      const pos = doc.createElement('style');
+      const pos = dom.createElement(doc, 'style');
       pos.textContent = position(0, 0);
       root.append(base, pos);
       return { set: (left, top) => {
@@ -487,11 +519,11 @@ export class InlineMenu {
 
   private icon(): SVGSVGElement {
     const ns = 'http://www.w3.org/2000/svg';
-    const svg = this.env.doc.createElementNS(ns, 'svg');
+    const svg = dom.createElementNS(this.env.doc, ns, 'svg') as SVGSVGElement;
     svg.setAttribute('viewBox', '0 0 16 16');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('focusable', 'false');
-    const path = this.env.doc.createElementNS(ns, 'path');
+    const path = dom.createElementNS(this.env.doc, ns, 'path');
     // a padlock
     path.setAttribute('d', 'M5 7V5a3 3 0 0 1 6 0v2h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h1zm1.5 '
       + '0h3V5a1.5 1.5 0 0 0-3 0v2z');
@@ -520,11 +552,11 @@ export class InlineMenu {
         continue;
       }
       const target = record.target;
-      if (target === doc.documentElement || target === doc.body
-        || (target instanceof this.env.win.Node && this.field !== null && target.contains(this.field))) {
+      if (target === dom.documentElement(doc) || target === dom.body(doc)
+        || (this.field !== null && dom.contains(target, this.field))) {
         restart = true;
       } else if (target instanceof this.env.win.Element && this.placed !== null
-        && intersects(this.placed, target.getBoundingClientRect())) {
+        && intersects(this.placed, dom.rect(target))) {
         restart = true;
       }
     }
@@ -554,11 +586,12 @@ export class InlineMenu {
 
   /** The parent in the flat tree for the checks: the parent element, or the host of a shadow root. */
   private parentOf(node: Element): Element | null {
-    if (node.parentElement !== null) {
-      return node.parentElement;
+    const parent = dom.parentElement(node);
+    if (parent !== null) {
+      return parent;
     }
-    const root = node.getRootNode();
-    return root instanceof this.env.win.ShadowRoot ? root.host : null;
+    const root = dom.rootNode(node);
+    return root instanceof this.env.win.ShadowRoot ? dom.hostOf(root) : null;
   }
 
   /** The field: connected, enabled, in the viewport, 8x8, visible, opaque up to the root, on top at its centre. */
@@ -577,73 +610,82 @@ export class InlineMenu {
     }
     // the field and every ancestor, through shadow hosts, html included; the hosts of shadow roots on the way
     const hosts = new Set<Element>();
+    const root = dom.documentElement(doc);
     let reachedRoot = false;
     for (let node: Element | null = field; node !== null; node = this.parentOf(node)) {
       const style = win.getComputedStyle(node);
       if (style.display === 'none' || Number.parseFloat(style.opacity) !== 1 || !unaltered(style)) {
         return false;
       }
-      if (node.parentElement === null && node !== doc.documentElement) {
-        const root = node.getRootNode();
-        if (root instanceof win.ShadowRoot) {
-          hosts.add(root.host);
+      if (dom.parentElement(node) === null && node !== root) {
+        const shadow = dom.rootNode(node);
+        if (shadow instanceof win.ShadowRoot) {
+          hosts.add(dom.hostOf(shadow));
         }
       }
-      reachedRoot = node === doc.documentElement;
+      reachedRoot = node === root;
     }
-    if (!reachedRoot || typeof doc.elementsFromPoint !== 'function') {
+    if (!reachedRoot) {
       return false;
     }
     // on top at its centre: the field, or the shadow host it is in (elementsFromPoint retargets to the document)
-    const top = doc.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((el) => el !== this.host);
+    const hits = dom.elementsFromPoint(doc, r.left + r.width / 2, r.top + r.height / 2);
+    const top = hits?.find((el) => el !== this.host);
     return top !== undefined && (top === field || hosts.has(top));
   }
 
   /**
    * The button: our host, in the top layer, where we put it, plain (no opacity, transform, filter, clip …) and on
    * top; `html` plain as well; no other top-layer element over it; with `forClick` also reported visible by
-   * IntersectionObserver v2 where the browser has it.
+   * IntersectionObserver v2 where the browser has it, else (Firefox) no top-layer element inside a shadow tree
+   * either. Any exception counts as hidden.
    */
   private buttonVisible(forClick: boolean): boolean {
+    try {
+      return this.buttonChecks(forClick);
+    } catch {
+      return false;
+    }
+  }
+
+  private buttonChecks(forClick: boolean): boolean {
     const { win, doc } = this.env;
     const host = this.host;
     const placed = this.placed;
-    if (host === null || placed === null || !host.isConnected || host.parentNode !== doc.documentElement
-      || host.getAttribute('popover') !== 'manual' || host.attributes.length !== 1) {
+    const root = dom.documentElement(doc);
+    if (host === null || placed === null || !dom.isConnected(host) || dom.parentNode(host) !== root
+      || dom.getAttribute(host, 'popover') !== 'manual' || dom.attributeCount(host) !== 1) {
       return false;
     }
-    try {
-      if (!host.matches(':popover-open')) {
-        return false;
-      }
-    } catch {
-      // a selector this engine does not know (jsdom): the popover API itself was required by start()
+    if (knowsSelector(doc, ':popover-open') && !dom.matches(host, ':popover-open')) {
+      return false;
     }
-    for (const node of [host, doc.documentElement]) {
+    for (const node of [host, root]) {
       const style = win.getComputedStyle(node);
       if (style.display === 'none' || style.visibility !== 'visible' || Number.parseFloat(style.opacity) !== 1
         || !plain(style) || (node === host && style.pointerEvents === 'none')) {
         return false;
       }
     }
-    const r = host.getBoundingClientRect();
+    const r = dom.rect(host);
     if (Math.abs(r.left - placed.left) > 1 || Math.abs(r.top - placed.top) > 1
       || Math.abs(r.width - BUTTON_SIZE) > 1 || Math.abs(r.height - BUTTON_SIZE) > 1
       || r.left < 0 || r.top < 0 || r.right > win.innerWidth || r.bottom > win.innerHeight) {
-      return false;
-    }
-    if (typeof doc.elementsFromPoint !== 'function') {
       return false;
     }
     const inset = 3;
     const points: [number, number][] = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + inset, r.top + inset],
       [r.right - inset, r.top + inset], [r.left + inset, r.bottom - inset], [r.right - inset, r.bottom - inset]];
     for (const [x, y] of points) {
-      if (doc.elementsFromPoint(x, y)[0] !== host) {
+      const hits = dom.elementsFromPoint(doc, x, y);
+      if (hits === null || hits[0] !== host) {
         return false;
       }
     }
-    if (this.coveredInTopLayer(host, r)) {
+    if (this.coveredInTopLayer(host, r, [doc])) {
+      return false;
+    }
+    if (!this.hasV2 && (forClick || this.showing) && this.coveredInShadowTrees(host, r)) {
       return false;
     }
     return !forClick || !this.hasV2 || this.ioVisible;
@@ -651,28 +693,57 @@ export class InlineMenu {
 
   /**
    * Content outside the top layer cannot paint over the button; another top-layer element can, even one that takes
-   * no pointer events (and so is not seen by elementsFromPoint), or through its `::backdrop`.
+   * no pointer events (and so is not seen by elementsFromPoint), or through its `::backdrop`: an open popover over
+   * it or with a painted backdrop, any modal dialog, any fullscreen element, any open select picker. A selector the
+   * engine does not know has no matches there; a query that throws counts as covered.
    */
-  private coveredInTopLayer(host: HTMLElement, r: DOMRect): boolean {
+  private coveredInTopLayer(host: HTMLElement, r: DOMRect, scopes: readonly (Document | DocumentFragment)[]): boolean {
     const { win, doc } = this.env;
-    for (const selector of [':popover-open', 'dialog:modal', ':fullscreen']) {
-      let found: Element[];
-      try {
-        found = Array.from(doc.querySelectorAll(selector));
-      } catch {
-        continue; // a selector this engine does not know has no such elements
+    for (const selector of TOP_LAYER) {
+      if (!knowsSelector(doc, selector)) {
+        continue;
       }
-      for (const other of found) {
-        if (other === host) {
-          continue;
-        }
-        if (selector !== ':popover-open' || intersects(r, other.getBoundingClientRect())
-          || backdropPaints(win.getComputedStyle(other, '::backdrop'))) {
-          return true;
+      for (const scope of scopes) {
+        for (const other of dom.querySelectorAll(scope, selector)) {
+          if (other === host) {
+            continue;
+          }
+          if (selector !== ':popover-open' || intersects(r, dom.rect(other))
+            || backdropPaints(win.getComputedStyle(other, '::backdrop'))) {
+            return true;
+          }
         }
       }
     }
     return false;
+  }
+
+  /**
+   * Without IntersectionObserver v2: top-layer elements inside shadow trees (open or closed, through the browser's
+   * extension API), which a query of the document does not reach. At most `SHADOW_SCAN_LIMIT` elements are looked
+   * at; a page with more counts as covered (fails closed).
+   */
+  private coveredInShadowTrees(host: HTMLElement, r: DOMRect): boolean {
+    const pending: (Document | DocumentFragment)[] = [this.env.doc];
+    const roots: DocumentFragment[] = [];
+    let seen = 0;
+    while (pending.length > 0) {
+      const scope = pending.pop()!;
+      for (const el of dom.querySelectorAll(scope, '*')) {
+        if (++seen > SHADOW_SCAN_LIMIT) {
+          return true;
+        }
+        if (el === host) {
+          continue;
+        }
+        const shadow = shadowRootOf(el);
+        if (shadow !== null) {
+          roots.push(shadow);
+          pending.push(shadow);
+        }
+      }
+    }
+    return roots.length > 0 && this.coveredInTopLayer(host, r, roots);
   }
 
   // ------------------------------------------------------------------ the click
@@ -715,22 +786,10 @@ export class InlineMenu {
       return;
     }
     this.lastSend = now;
-    const anchor = this.anchor(field);
     this.hide();
     // the fill looks for the focused field: give it back the focus our button may have taken (keyboard)
     this.refocus(field);
     this.dismissed = true; // until the field is focused again
-    this.env.send(anchor).catch(() => undefined);
+    this.env.send().catch(() => undefined);
   };
-
-  /** The field's lower left corner in screen coordinates (approximate: the browser's toolbars are estimated). */
-  private anchor(field: HTMLInputElement): Anchor | null {
-    const { win } = this.env;
-    const r = field.getBoundingClientRect();
-    const chrome = Math.max(0, win.outerHeight - win.innerHeight);
-    const x = Math.round(win.screenX + r.left);
-    const y = Math.round(win.screenY + chrome + r.bottom);
-    return Number.isSafeInteger(x) && Number.isSafeInteger(y) && Math.abs(x) <= 100_000 && Math.abs(y) <= 100_000
-      ? { x, y } : null;
-  }
 }

@@ -14,7 +14,7 @@ import { browserName, callerOf } from '../shared/origin';
 import { SETTINGS_KEY, loadSettings } from '../shared/settings';
 import { Controller } from './controller';
 import { InlineOpener, InlineRegistration, isFromInlineScript, type InlineApis } from './inline';
-import { injector, listen, type Scripting } from './wiring';
+import { injector, listen, perUi, type Scripting } from './wiring';
 
 const api = extensionApi();
 
@@ -42,14 +42,16 @@ const bridge = new Bridge({
   caller: callerOf(api.runtime.id, TARGET),
   store: browserPairingStore(indexedDB, api.storage.local),
 });
-const controller = new Controller(bridge, { get: (tabId) => api.tabs.get(tabId) },
-  injector(api.scripting as unknown as Scripting, TARGET),
-  browserName(TARGET, brands, brave), () => loadSettings(api.storage.local));
+const inject = injector(api.scripting as unknown as Scripting, TARGET);
+const name = browserName(TARGET, brands, brave);
+// one controller per UI (toolbar popup, options page, each extension window): a Fill acts on the tab that UI viewed
+const controllers = perUi(() => new Controller(bridge, { get: (tabId) => api.tabs.get(tabId) }, inject, name,
+  () => loadSettings(api.storage.local)));
 
 // ------------------------------------------------------------------ the inline menu (concept 7.4)
 
 const settings = () => loadSettings(api.storage.local);
-const registration = new InlineRegistration(api.scripting, api.permissions, settings);
+const registration = new InlineRegistration(api.scripting, api.permissions, settings, api.storage.local);
 const sync = (): void => {
   void registration.sync();
 };
@@ -75,27 +77,36 @@ const apis: InlineApis = {
     }
     : undefined,
   windows: {
+    get: (windowId) => api.windows.get(windowId),
     create: (options) => api.windows.create(options),
     remove: (windowId) => api.windows.remove(windowId),
   },
   permissions: api.permissions,
   settings,
   now: () => Date.now(),
+  // Chrome: storage.session is for the extension's own pages and background only (made explicit here); Firefox
+  // keeps the expectations in memory (a restarted event page forgets an open window, which then must be reopened)
+  session: TARGET === 'chrome' ? api.storage.session : undefined,
   token: () => {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   },
 };
 const opener = new InlineOpener(apis);
+if (TARGET === 'chrome') {
+  void api.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => undefined);
+}
 api.windows.onRemoved.addListener((windowId) => {
-  opener.windowClosed(windowId);
+  void opener.windowClosed(windowId).then(() => {
+    controllers.prune(opener.windowKeys());
+  });
 });
 
 let idle: ReturnType<typeof setTimeout> | undefined;
 
-listen(api.runtime, (request) => {
+listen(api.runtime, (request, ui) => {
   clearTimeout(idle);
-  return controller.handle(request);
+  return controllers.get(ui).handle(request);
 }, () => {
   idle = setTimeout(() => {
     bridge.closeAll();

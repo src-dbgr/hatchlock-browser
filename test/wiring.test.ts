@@ -38,7 +38,7 @@ describe('the sender gate (L6)', () => {
     listen(mock, handle);
     expect(await deliver({ type: 'view', tabId: 1 }, { id: ID, url: POPUP })).toEqual({ handled: true,
       response: { view: { kind: 'locked' } } });
-    expect(handle).toHaveBeenCalledWith({ type: 'view', tabId: 1 });
+    expect(handle).toHaveBeenCalledWith({ type: 'view', tabId: 1 }, 'popup');
   });
 
   const refused: [string, Sender][] = [

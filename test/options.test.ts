@@ -152,7 +152,7 @@ describe('the menu inside the page', () => {
   });
 
   it('turning it off saves that and gives the permission back', async () => {
-    items[SETTINGS_KEY] = { version: 1, inlineMenu: true };
+    items[SETTINGS_KEY] = { version: 2, inlineMenu: true };
     granted = true;
     await open();
     expect(checked('Menu inside the page')).toBe(true);
@@ -162,8 +162,16 @@ describe('the menu inside the page', () => {
     expect(checked('Menu inside the page')).toBe(false);
   });
 
+  it('a stored "on" from version 1 (the old default, never a choice) becomes off, without any explanation', async () => {
+    items[SETTINGS_KEY] = { version: 1, inlineMenu: true, fillCodes: false };
+    await open();
+    expect(checked('Menu inside the page')).toBe(false);
+    expect(checked('Fill one-time codes')).toBe(false);
+    expect(screen.queryByText(/no longer has the permission/)).toBeNull();
+  });
+
   it('on, but the permission was removed in the browser: shown off, with the explanation', async () => {
-    items[SETTINGS_KEY] = { version: 1, inlineMenu: true };
+    items[SETTINGS_KEY] = { version: 2, inlineMenu: true };
     granted = false;
     await open();
     expect(checked('Menu inside the page')).toBe(false);
@@ -172,7 +180,7 @@ describe('the menu inside the page', () => {
   });
 
   it('follows a permission change made while the page is open', async () => {
-    items[SETTINGS_KEY] = { version: 1, inlineMenu: true };
+    items[SETTINGS_KEY] = { version: 2, inlineMenu: true };
     granted = true;
     const page = new OptionsPage({ root: (document.body.innerHTML = '<main id="app"></main>',
       document.getElementById('app')!), doc: document, area, permissions, send: async () => ({}),

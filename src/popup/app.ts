@@ -103,6 +103,25 @@ function button(label: string, onClick: () => void, className = 'secondary'): HT
   return b;
 }
 
+/**
+ * When the actions that act on the page or the connection (Fill, Fill code, Copy code, Disconnect) may be used: only
+ * after the popup has shown its content, with its window focused, for `delayMs` (click timing: a page that opens
+ * Hatchlock just before the user clicks must not have that click land on Fill). The time restarts on every render
+ * and when the window gets the focus back; without the focus the buttons are disabled.
+ */
+export interface ActionGuard {
+  readonly delayMs: number;
+  now(): number;
+  focused(): boolean;
+  /** Calls `fn` after `ms` milliseconds. */
+  later(fn: () => void, ms: number): void;
+  /** Reports the popup window gaining (true) and losing (false) the focus. */
+  watchFocus(fn: (focused: boolean) => void): void;
+}
+
+/** The popup's delay before Fill and the other page actions take clicks. */
+export const ACTION_DELAY_MS = 600;
+
 export interface PopupOptions {
   readonly root: HTMLElement;
   readonly send: Send;
@@ -111,6 +130,7 @@ export interface PopupOptions {
   readonly close: () => void;
   /** Opens the options page. */
   readonly openSettings: () => void;
+  readonly guard: ActionGuard;
 }
 
 export class Popup {
@@ -119,11 +139,17 @@ export class Popup {
   private confirming: CandidateView | null = null;
   private confirmingDisconnect = false;
   private busy = false;
+  /** Since when the content has been shown with the window focused; null without the focus. */
+  private armedAt: number | null = null;
+  private guarded: HTMLButtonElement[] = [];
 
   constructor(private readonly options: PopupOptions) {
   }
 
   async start(): Promise<void> {
+    this.options.guard.watchFocus((focused) => {
+      this.arm(focused);
+    });
     this.render();
     await this.reload();
   }
@@ -209,9 +235,55 @@ export class Popup {
     }
   }
 
+  // ------------------------------------------------------------------ the action guard
+
+  private armed(): boolean {
+    const guard = this.options.guard;
+    return this.armedAt !== null && guard.focused() && guard.now() - this.armedAt >= guard.delayMs;
+  }
+
+  /** Restarts the time (focused) or stops it (not focused), and enables the buttons once it has passed. */
+  private arm(focused: boolean): void {
+    const guard = this.options.guard;
+    this.armedAt = focused && guard.focused() ? guard.now() : null;
+    this.updateGuarded();
+    if (this.armedAt !== null && guard.delayMs > 0) {
+      const since = this.armedAt;
+      guard.later(() => {
+        if (this.armedAt === since) {
+          this.updateGuarded();
+        }
+      }, guard.delayMs);
+    }
+  }
+
+  private updateGuarded(): void {
+    const armed = this.armed();
+    for (const b of this.guarded) {
+      b.disabled = !armed;
+    }
+  }
+
+  /** A button of an action on the page or the connection: disabled, and ignored, until the guard allows it. */
+  private guardedButton(label: string, onClick: () => void, className?: string): HTMLButtonElement {
+    const b = button(label, () => {
+      if (this.armed()) {
+        onClick();
+      }
+    }, className);
+    this.guarded.push(b);
+    return b;
+  }
+
   // ------------------------------------------------------------------ rendering
 
   render(): void {
+    this.guarded = [];
+    this.renderContent();
+    this.arm(true);
+  }
+
+  private renderContent(): void {
     const root = this.options.root;
     root.replaceChildren();
     const header = el('header');
@@ -428,7 +500,7 @@ export class Popup {
       const box = el('div', undefined, 'confirm');
       box.append(el('p', `Fill the login of ${displayHost(c.matchedHost)} into ${displayHost(pageHost)}?`));
       box.append(
-        button('Fill', () => {
+        this.guardedButton('Fill', () => {
           this.confirming = null;
           void this.run({ type: 'fill', instance: c.instance, ref: c.ref, confirmed: true });
         }, 'primary'),
@@ -440,7 +512,7 @@ export class Popup {
       return li;
     }
     const actions = el('div', undefined, 'actions');
-    actions.append(button('Fill', () => {
+    actions.append(this.guardedButton('Fill', () => {
       if (c.match === 'site') {
         this.confirming = c; // a site match needs a second click on a confirmation naming both hosts
         this.render();
@@ -450,8 +522,8 @@ export class Popup {
     }, 'primary'));
     if (c.hasTotp) {
       actions.append(
-        button('Fill code', () => void this.run({ type: 'fill-code', instance: c.instance, ref: c.ref })),
-        button('Copy code', () => void this.run({ type: 'copy-code', instance: c.instance, ref: c.ref })));
+        this.guardedButton('Fill code', () => void this.run({ type: 'fill-code', instance: c.instance, ref: c.ref })),
+        this.guardedButton('Copy code', () => void this.run({ type: 'copy-code', instance: c.instance, ref: c.ref })));
     }
     li.append(actions);
     return li;
@@ -461,7 +533,7 @@ export class Popup {
     const footer = el('footer');
     if (this.confirmingDisconnect) {
       footer.append(el('p', 'Disconnect this browser from Hatchlock? You will need a new code to connect again.'),
-        button('Disconnect', () => {
+        this.guardedButton('Disconnect', () => {
           this.confirmingDisconnect = false;
           void this.run({ type: 'disconnect' });
         }, 'danger'),
@@ -470,7 +542,7 @@ export class Popup {
           this.render();
         }));
     } else {
-      footer.append(button('Disconnect this browser', () => {
+      footer.append(this.guardedButton('Disconnect this browser', () => {
         this.confirmingDisconnect = true;
         this.render();
       }, 'link'));

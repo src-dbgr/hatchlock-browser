@@ -103,3 +103,9 @@ button.link {
   color: var(--muted);
   text-decoration: underline;
 }
+
+/* actions that act on the page wait until the popup has been in view and focused for a moment (popup/app.ts) */
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}

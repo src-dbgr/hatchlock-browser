@@ -3,8 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loginFieldOf } from '../src/page/fields';
 import { fillPage } from '../src/page/inject';
-import { BUTTON_SIZE, InlineMenu, MIN_DISPLAY_MS, type InlineEnv } from '../src/page/inline';
-import type { Anchor } from '../src/shared/messages';
+import { BUTTON_SIZE, InlineMenu, MIN_DISPLAY_MS, SHADOW_SCAN_LIMIT, type InlineEnv } from '../src/page/inline';
 
 // ------------------------------------------------------------------ what jsdom lacks: layout, popover, hit testing
 
@@ -30,6 +29,7 @@ function rectOf(el: Element): { left: number; top: number; width: number; height
 }
 
 const nativeQsa = Document.prototype.querySelectorAll;
+const nativeFragmentQsa = DocumentFragment.prototype.querySelectorAll;
 const nativeMatches = Element.prototype.matches;
 
 beforeEach(() => {
@@ -77,8 +77,17 @@ beforeEach(() => {
     return selector === ':popover-open' ? open.includes(this) : nativeMatches.call(this, selector);
   });
   vi.spyOn(Document.prototype, 'querySelectorAll').mockImplementation(function (this: Document, selector: string) {
-    if (selector === ':popover-open') return open.filter((el) => el.isConnected) as unknown as NodeListOf<Element>;
+    if (selector === ':popover-open') {
+      return open.filter((el) => el.isConnected && el.getRootNode() === this) as unknown as NodeListOf<Element>;
+    }
     return nativeQsa.call(this, selector);
+  });
+  vi.spyOn(DocumentFragment.prototype, 'querySelectorAll').mockImplementation(function (this: DocumentFragment,
+    selector: string) {
+    if (selector === ':popover-open') {
+      return open.filter((el) => el.isConnected && el.getRootNode() === this) as unknown as NodeListOf<Element>;
+    }
+    return nativeFragmentQsa.call(this, selector);
   });
   // jsdom's user-agent style hides every [popover]; browsers only those not open (:popover-open)
   const computed = window.getComputedStyle.bind(window);
@@ -131,15 +140,15 @@ function layoutInputs(): void {
 }
 
 let clock = 0;
-let sent: (Anchor | null)[] = [];
+let sent: number[] = [];
 const trusted = new WeakSet<Event>();
 
 function start(over: Partial<InlineEnv> = {}): InlineMenu {
   clock = 1000;
   sent = [];
   menu = new InlineMenu({ win: window, doc: document, now: () => clock,
-    send: async (anchor) => {
-      sent.push(anchor);
+    send: async () => {
+      sent.push(clock);
       return { opened: 'popup' };
     },
     isTrusted: (e) => trusted.has(e), ...over });
@@ -371,7 +380,6 @@ describe('the click', () => {
     clock += MIN_DISPLAY_MS;
     click();
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toEqual(expect.objectContaining({ x: expect.any(Number), y: expect.any(Number) }));
     // the button goes, the field keeps the focus for the fill
     expect(host()).toBeNull();
     expect(document.activeElement).toBe(pass);
@@ -497,32 +505,113 @@ describe('the click', () => {
     expect(sent).toEqual([]);
   });
 
-  it('covered by an overlay at its centre: no request', () => {
-    focusPassword();
-    clock += MIN_DISPLAY_MS;
+  /** An element of the page in the top layer over the button, shown and settled (its toggle events past). */
+  async function overlay(pointerEvents: boolean, root: ParentNode = document.body): Promise<HTMLElement> {
     const p = menu!.placement!;
-    const overlay = document.createElement('div');
-    document.body.append(overlay);
-    // an overlay in the top layer (the only content that can paint over ours), opened after it
-    overlay.setAttribute('popover', 'auto');
-    rects.set(overlay, { left: p.left - 5, top: p.top - 5, width: 40, height: 40 });
-    overlay.showPopover();
+    const o = Document.prototype.createElement.call(document, 'div');
+    if (!pointerEvents) o.style.pointerEvents = 'none';
+    o.setAttribute('popover', 'manual');
+    root.append(o);
+    rects.set(o, { left: p.left - 4, top: p.top - 4, width: 30, height: 30 });
+    o.showPopover();
+    await settle();
+    // the display time restarted with the toggle: let it pass, so only the cover check can refuse
+    clock += MIN_DISPLAY_MS * 2;
+    return o;
+  }
+
+  it('covered by a top-layer overlay at its centre: no request; once it is gone, the click counts', async () => {
+    focusPassword();
+    const o = await overlay(true);
+    click();
+    expect(sent).toEqual([]);
+    o.hidePopover();
+    await settle();
+    byId('pass').blur();
+    byId('pass').focus();
+    clock += MIN_DISPLAY_MS;
+    click();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('covered by a top-layer overlay that takes no pointer events (invisible to hit testing): no request', async () => {
+    focusPassword();
+    await overlay(false);
     click();
     expect(sent).toEqual([]);
   });
 
-  it('covered by a top-layer overlay that takes no pointer events (invisible to hit testing): no request', () => {
+  it('covered by a top-layer overlay inside a closed shadow root (no IntersectionObserver v2): no request',
+    async () => {
+      focusPassword();
+      const ours = button();
+      const shadowHost = document.createElement('div');
+      document.body.append(shadowHost);
+      const closed = shadowHost.attachShadow({ mode: 'closed' });
+      // the extension API that reaches closed roots (Chrome chrome.dom; Firefox has openOrClosedShadowRoot)
+      (globalThis as { chrome?: unknown }).chrome = { dom: { openOrClosedShadowRoot: (e: HTMLElement) =>
+        (e === shadowHost ? closed : null) } };
+      try {
+        await overlay(false, closed);
+        expect(host()).not.toBeNull(); // still shown: only the search at the click looks into shadow trees
+        click(ours);
+        expect(sent).toEqual([]);
+      } finally {
+        delete (globalThis as { chrome?: unknown }).chrome;
+      }
+    });
+
+  it('a page with more elements than the shadow-tree search looks at counts as covered (fails closed)', async () => {
+    document.body.innerHTML = LOGIN + '<div>' + '<i></i>'.repeat(SHADOW_SCAN_LIMIT) + '</div>';
+    layoutInputs();
+    start();
+    byId('pass').focus();
+    expect(host()).toBeNull();
+  });
+
+  it('DOM clobbering of the document\'s methods changes nothing: the cover check still sees the overlay', async () => {
     focusPassword();
-    clock += MIN_DISPLAY_MS;
-    const p = menu!.placement!;
-    const overlay = document.createElement('div');
-    overlay.style.pointerEvents = 'none';
-    document.body.append(overlay);
-    overlay.setAttribute('popover', 'manual');
-    rects.set(overlay, { left: p.left, top: p.top, width: 30, height: 30 });
-    overlay.showPopover();
+    // named elements replace the document's own properties (also as an isolated world sees them)
+    document.body.insertAdjacentHTML('beforeend', '<img name="querySelectorAll"><img name="elementsFromPoint">'
+      + '<form name="documentElement"></form><img name="activeElement"><img name="createElement">');
+    expect(typeof (document as unknown as Record<string, unknown>).querySelectorAll).not.toBe('function');
+    await overlay(false);
     click();
     expect(sent).toEqual([]);
+  });
+
+  it('a form whose controls clobber its own properties does not hide the field\'s ancestors from the checks', () => {
+    document.body.innerHTML = `<form id="login" style="opacity: 0.5"><input name="parentElement">
+      <input name="getRootNode"><input id="user" type="email" autocomplete="username">
+      <input id="pass" type="password"></form>`;
+    layoutInputs();
+    start();
+    byId('pass').focus();
+    expect(host()).toBeNull(); // the form's opacity is seen through the clobbered names
+  });
+
+  it('a query that throws counts as covered', async () => {
+    focusPassword();
+    clock += MIN_DISPLAY_MS;
+    vi.spyOn(Document.prototype, 'querySelectorAll').mockImplementation(() => {
+      throw new Error('boom');
+    });
+    click();
+    expect(sent).toEqual([]);
+  });
+
+  it('the page window losing the focus hides the button; getting it back restarts the time', () => {
+    focusPassword();
+    clock += MIN_DISPLAY_MS;
+    window.dispatchEvent(new Event('blur'));
+    expect(host()).toBeNull();
+    window.dispatchEvent(new Event('focus'));
+    expect(host()).not.toBeNull();
+    click();
+    expect(sent).toEqual([]);
+    clock += MIN_DISPLAY_MS;
+    click();
+    expect(sent).toHaveLength(1);
   });
 
   it('a popover elsewhere opening restarts the display time', async () => {
