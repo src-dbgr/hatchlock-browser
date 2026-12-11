@@ -60,14 +60,32 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
 * **Filling:** only on your click in the popup, only into the top document. A probe reports the
   document's `self.origin` (so a sandboxed document, origin `"null"`, gets nothing), which must
   equal the origin of the tab's URL from the tabs API. The fill goes into exactly the probed
-  document (Chrome: its `documentId`; Firefox: the tab's top frame) and checks `self.origin` again.
-  Every target field must be an enabled, writable input, connected, inside the viewport, at least
-  8x8 pixels, `visibility: visible`, `display` not `none` and fully opaque up to the root, the
-  topmost element at its centre, and visible to IntersectionObserver v2 where the browser has it.
-  All checks run before any write; the `input`/`change` events are dispatched after all writes;
-  the form is never submitted. The scripts use only accessors and methods taken from the
-  prototypes (DOM clobbering). The form is checked before any secret is requested, so a page
-  without a usable form costs nothing of the app's budget.
+  document (Chrome: its `documentId`, and a page without one is not filled; Firefox: the tab's top
+  frame) and checks `self.origin` again. All checks run before any write; the `input`/`change`
+  events are dispatched after all writes; an empty value is never written; the form is never
+  submitted. The scripts use only accessors and methods taken from the prototypes (DOM
+  clobbering). The form is checked before any secret is requested, so a page without a usable
+  form costs nothing of the app's budget.
+* **Field checks:** every target must be an enabled, writable input, connected, fully inside the
+  viewport, at least 8x8 pixels and `visibility: visible`. The field and every ancestor in the
+  **flat tree** (through slots and shadow hosts, closed shadow roots included through the
+  browser's extension API), `html` and `body` included, must have `display` other than `none`, an
+  opacity of 1, and no `filter`, `backdrop-filter`, `clip-path`, mask or `mix-blend-mode` other
+  than `normal`. The field must be the topmost element at nine points (a 3x3 grid inset from its
+  edges). A login form is a form with exactly one visible password field; a `new-password` field
+  makes it a sign-up form, which is refused; a focused text field counts as the username only
+  before the form's password field or when it names a login.
+* **Chromium vs Firefox:** Chromium also requires every target to be reported visible by
+  IntersectionObserver v2, which accounts for anything painted over the field. **Firefox has no
+  IntersectionObserver v2 and relies on the heuristics above** plus one more: an element that takes
+  no pointer events is not seen by `elementsFromPoint`, so the script looks for a visible element
+  with `pointer-events: none` that paints (a background, an image, replaced content such as
+  `img` or `canvas`), covers one of the nine points and may be above the field (later in tree
+  order, or positioned with a z-index that is not negative). Its limits: overlays inside shadow
+  trees and pseudo-elements are not seen, text or borders alone do not count as covering, and an
+  element that is really below the field may be counted (the fill is refused then). The stricter
+  rules can also refuse legitimate pages: a page (or another extension, such as a dark mode in
+  filter mode) that sets a `filter` on `html`, or a filled label background over the field.
 * **Secrets in the extension:** only the background sees one, for one fill. Decrypted bytes are
   overwritten right after use; nothing secret is written to any storage or log (there are no
   `console` calls; the build fails if one appears). JavaScript strings cannot be wiped: the value
@@ -86,6 +104,10 @@ npm run check     # typecheck + lint + unit tests + build: the repository's chec
 npm run build     # development builds: dist/chrome, dist/firefox
 npm run package   # store builds and zips: dist/hatchlock-{chrome,firefox,source}-<version>.zip
 ```
+
+`npm run package` refuses to run unless the working tree equals `HEAD`, so the store zips and the
+source zip (`git archive HEAD`) come from the same files; builds copy only the files of `static/`
+that git tracks.
 
 The code is TypeScript (strict), bundled with esbuild and not minified, so the store packages can
 be reviewed against this repository. There are no runtime dependencies. One source, two manifests
@@ -119,6 +141,15 @@ The extension then needs the app's relay registered for its id (next section).
 * **Firefox:** the add-on id is a random GUID chosen for this extension, so nobody can claim a
   readable id first. It is the same for development and AMO.
 
+**The development ids are for development only.** Anyone can give an unpacked extension the same
+Chrome id by copying the public key, and anyone can load a temporary Firefox add-on with the same
+add-on id, so a host registration for a development id lets such an extension talk to the relay
+(it still needs a pairing confirmed in the app). The app must never register the Chrome
+development id in a normal *Set up browsers*; the proposal for the app is a separate, explicit
+`hatch browser setup --dev` that warns about this. The Firefox GUID is also the id the AMO listing
+will use; once that listing exists, no other add-on can be signed with it, but a temporary add-on
+(developer action in that browser profile) still can.
+
 The app's `ExtensionIds` still holds placeholders, and while it does, *Set up browsers* registers
 nothing. Until the app knows these ids, a developer can write the host manifest by hand, for
 example for Chrome on macOS in
@@ -137,13 +168,13 @@ example for Chrome on macOS in
 and for Firefox in `~/Library/Application Support/Mozilla/NativeMessagingHosts/app.hatchlock.bridge.json`
 with `"allowed_extensions": ["{886c2afe-c3e4-4e42-aef0-1959e5d81be4}"]` instead of
 `allowed_origins` (other systems: concept, section 10.2). Keep the file and its folder writable by
-you only.
+you only, and remove it when you stop developing.
 
 ## Layout
 
 ```
 src/bridge/       crypto (HKDF, HMAC, AES-GCM, base64), secret frames, relay port, session, bridge, pairing store
-src/background/   the background: the browser APIs (main.ts) and the answers to the popup (controller.ts)
+src/background/   the background: browser APIs (main.ts), sender gate and injection (wiring.ts), the answers (controller.ts)
 src/page/         the probe and fill functions injected into the page
 src/popup/        the popup
 src/shared/       popup/background messages, page origin, browser name, host display (punycode)
