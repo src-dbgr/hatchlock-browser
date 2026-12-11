@@ -128,3 +128,29 @@ export function parseRequest(value: unknown): Request | null {
       return { type: m.type } as Request;
   }
 }
+
+// ------------------------------------------------------------------ the inline menu's one request
+
+/**
+ * The only message the inline menu's content script sends: "the user clicked the Hatchlock button, open the
+ * extension's own UI". It carries nothing at all: no candidate, no secret, no URL and no position (the background
+ * takes the page from the tabs API and the sender, and places its window itself; background/inline.ts).
+ */
+export interface InlineOpenRequest {
+  readonly type: 'inline-open';
+}
+
+/** What the background did: opened the toolbar popup, an extension window, or nothing (refused or failed). */
+export interface InlineOpenAnswer {
+  readonly opened: 'popup' | 'window' | null;
+}
+
+/** Checks the shape of the inline menu's request (exactly `{ type: 'inline-open' }`); null for anything else. */
+export function parseInlineRequest(value: unknown): InlineOpenRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const keys = Object.keys(value);
+  return keys.length === 1 && keys[0] === 'type' && (value as { type?: unknown }).type === 'inline-open'
+    ? { type: 'inline-open' } : null;
+}

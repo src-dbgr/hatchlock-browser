@@ -10,6 +10,23 @@ let failWrites: boolean;
 let requests: Request[];
 let answer: (request: Request) => Response;
 let commands: Command[];
+let granted: boolean;
+let grant: boolean;
+let permissionCalls: string[];
+
+const permissions = {
+  contains: async () => granted,
+  request: vi.fn(async (p: { origins: string[] }) => {
+    permissionCalls.push(`request ${p.origins.join(' ')}`);
+    granted = granted || grant;
+    return grant;
+  }),
+  remove: vi.fn(async (p: { origins: string[] }) => {
+    permissionCalls.push(`remove ${p.origins.join(' ')}`);
+    granted = false;
+    return true;
+  }),
+};
 
 const area: SettingsArea = {
   get: async (key) => (key in items ? { [key]: items[key] } : {}),
@@ -22,7 +39,7 @@ const area: SettingsArea = {
 async function open(over: Partial<OptionsPageOptions> = {}): Promise<void> {
   document.documentElement.removeAttribute('data-theme');
   document.body.innerHTML = '<main id="app"></main>';
-  const page = new OptionsPage({ root: document.getElementById('app')!, doc: document, area,
+  const page = new OptionsPage({ root: document.getElementById('app')!, doc: document, area, permissions,
     send: async (request) => {
       requests.push(request);
       return answer(request);
@@ -45,6 +62,9 @@ beforeEach(() => {
   requests = [];
   answer = () => ({});
   commands = [{ name: '_execute_action', shortcut: 'Alt+Shift+H' }];
+  granted = false;
+  grant = true;
+  permissionCalls = [];
 });
 
 describe('switches', () => {
@@ -52,7 +72,7 @@ describe('switches', () => {
     await open();
     expect(checked('Fill logins')).toBe(true);
     expect(checked('Fill one-time codes')).toBe(true);
-    expect(checked('Menu inside the page')).toBe(true);
+    expect(checked('Menu inside the page')).toBe(false);
     expect(checked('Copy the one-time code after filling a login'))
       .toBe(false);
     expect(checked('Cards')).toBe(true);
@@ -96,6 +116,81 @@ describe('switches', () => {
       const hint = document.getElementById(input.getAttribute('aria-describedby')!);
       expect(hint?.textContent).not.toBe('');
     }
+  });
+});
+
+describe('the menu inside the page', () => {
+  const ORIGINS = 'http://*/* https://*/*';
+
+  it('is off by default, with no permission asked for, and explains what turning it on asks for', async () => {
+    await open();
+    expect(checked('Menu inside the page')).toBe(false);
+    expect(permissionCalls).toEqual([]);
+    const hint = document.getElementById(screen.getByLabelText('Menu inside the page').getAttribute('aria-describedby')!
+      .split(' ')[0]!);
+    expect(hint?.textContent).toMatch(/permission to access the websites/);
+    expect(hint?.textContent).toMatch(/never fills/);
+  });
+
+  it('turning it on asks for the permission in the click, then saves it', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Menu inside the page'));
+    // asked synchronously, in the click's own task (browsers require a user action)
+    expect(permissionCalls).toEqual([`request ${ORIGINS}`]);
+    await screen.findByText('Saved.');
+    expect(stored()).toEqual({ ...DEFAULT_SETTINGS, inlineMenu: true });
+    expect(checked('Menu inside the page')).toBe(true);
+  });
+
+  it('a refused permission leaves it off and says why', async () => {
+    grant = false;
+    await open();
+    fireEvent.click(screen.getByLabelText('Menu inside the page'));
+    await screen.findByText(/did not grant the permission/);
+    expect(checked('Menu inside the page')).toBe(false);
+    expect(stored()).toBeUndefined();
+  });
+
+  it('turning it off saves that and gives the permission back', async () => {
+    items[SETTINGS_KEY] = { version: 2, inlineMenu: true };
+    granted = true;
+    await open();
+    expect(checked('Menu inside the page')).toBe(true);
+    fireEvent.click(screen.getByLabelText('Menu inside the page'));
+    await waitFor(() => expect(permissionCalls).toEqual([`remove ${ORIGINS}`]));
+    expect(stored()).toEqual({ ...DEFAULT_SETTINGS, inlineMenu: false });
+    expect(checked('Menu inside the page')).toBe(false);
+  });
+
+  it('a stored "on" from version 1 (the old default, never a choice) becomes off, without any explanation', async () => {
+    items[SETTINGS_KEY] = { version: 1, inlineMenu: true, fillCodes: false };
+    await open();
+    expect(checked('Menu inside the page')).toBe(false);
+    expect(checked('Fill one-time codes')).toBe(false);
+    expect(screen.queryByText(/no longer has the permission/)).toBeNull();
+  });
+
+  it('on, but the permission was removed in the browser: shown off, with the explanation', async () => {
+    items[SETTINGS_KEY] = { version: 2, inlineMenu: true };
+    granted = false;
+    await open();
+    expect(checked('Menu inside the page')).toBe(false);
+    expect(screen.getByText(/no longer has the permission/)).toBeTruthy();
+    expect(screen.getByLabelText('Menu inside the page').getAttribute('aria-describedby')).toMatch(/inline-problem/);
+  });
+
+  it('follows a permission change made while the page is open', async () => {
+    items[SETTINGS_KEY] = { version: 2, inlineMenu: true };
+    granted = true;
+    const page = new OptionsPage({ root: (document.body.innerHTML = '<main id="app"></main>',
+      document.getElementById('app')!), doc: document, area, permissions, send: async () => ({}),
+      commands: async () => commands, target: 'chrome', openShortcuts: null });
+    await page.start();
+    expect(checked('Menu inside the page')).toBe(true);
+    granted = false;
+    await page.permissionsChanged();
+    expect(checked('Menu inside the page')).toBe(false);
+    expect(screen.getByText(/no longer has the permission/)).toBeTruthy();
   });
 });
 

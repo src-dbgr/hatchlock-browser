@@ -28,12 +28,18 @@ function main(): void {
     root,
     doc: document,
     area: api.storage.local,
+    permissions: api.permissions,
     send: (request: Request) => api.runtime.sendMessage<Request, Response>(request),
     commands: () => api.commands.getAll(),
     target: TARGET,
     openShortcuts,
   });
   void page.start();
+  const changed = (): void => {
+    void page.permissionsChanged();
+  };
+  api.permissions.onAdded.addListener(changed);
+  api.permissions.onRemoved.addListener(changed);
 }
 
 main();

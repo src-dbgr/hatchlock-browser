@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { injector, isFromPopup, listen, type MessageRuntime, type Scripting, type Sender } from '../src/background/wiring';
-import type { Response } from '../src/shared/messages';
+import type { InlineOpenAnswer, Response } from '../src/shared/messages';
 
 const ID = 'mhcopiloajlhhfohjljlihddjfkhhnij';
 const POPUP = `chrome-extension://${ID}/popup.html`;
@@ -16,8 +16,9 @@ function runtime() {
       listener = l;
     } },
   };
-  const deliver = async (message: unknown, sender: Sender): Promise<{ handled: boolean; response?: Response }> => {
-    let response: Response | undefined;
+  const deliver = async (message: unknown, sender: Sender): Promise<{ handled: boolean;
+    response?: Response | InlineOpenAnswer }> => {
+    let response: Response | InlineOpenAnswer | undefined;
     await new Promise<void>((resolve) => {
       const handled = listener!(message, sender, (r) => {
         response = r;
@@ -37,7 +38,7 @@ describe('the sender gate (L6)', () => {
     listen(mock, handle);
     expect(await deliver({ type: 'view', tabId: 1 }, { id: ID, url: POPUP })).toEqual({ handled: true,
       response: { view: { kind: 'locked' } } });
-    expect(handle).toHaveBeenCalledWith({ type: 'view', tabId: 1 });
+    expect(handle).toHaveBeenCalledWith({ type: 'view', tabId: 1 }, 'popup');
   });
 
   const refused: [string, Sender][] = [

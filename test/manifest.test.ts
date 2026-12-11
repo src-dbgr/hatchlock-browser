@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { GECKO_ID, devKey, manifest } from '../scripts/manifest.mjs';
+import { GECKO_ID, OPTIONAL_HOST_PERMISSIONS, PERMISSIONS, devKey, manifest } from '../scripts/manifest.mjs';
+import { INLINE_SCRIPT } from '../src/background/inline';
+import { INLINE_MENU_ORIGINS } from '../src/shared/settings';
 
 const root = new URL('../', import.meta.url);
 
@@ -12,11 +14,15 @@ function chromiumId(key: string): string {
 
 describe('manifests', () => {
   for (const target of ['chrome', 'firefox'] as const) {
-    it(`${target}: exactly the four permissions, no host access, no content scripts, no external messaging`, () => {
+    it(`${target}: exactly the four permissions, no host access at install, no content scripts, no external messaging`, () => {
       const m = manifest(target, { version: '1.2.3' });
       expect(m.manifest_version).toBe(3);
       expect(m.permissions).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
-      for (const key of ['host_permissions', 'optional_permissions', 'optional_host_permissions', 'content_scripts',
+      expect(PERMISSIONS).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
+      // the inline menu's access to websites is optional: asked for only when the user turns the menu on
+      expect(m.optional_host_permissions).toEqual(['http://*/*', 'https://*/*']);
+      expect(OPTIONAL_HOST_PERMISSIONS).toEqual(INLINE_MENU_ORIGINS);
+      for (const key of ['host_permissions', 'optional_permissions', 'content_scripts',
         'externally_connectable', 'web_accessible_resources', 'key']) {
         expect(m, key).not.toHaveProperty(key);
       }
@@ -37,6 +43,14 @@ describe('manifests', () => {
       expect(m.permissions).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
     });
   }
+
+  it('the registered content script stays within the optional host permissions: top frame, document_idle', () => {
+    expect(INLINE_SCRIPT).toEqual({ id: 'hatchlock-inline-menu', matches: ['http://*/*', 'https://*/*'],
+      js: ['inline.js'], runAt: 'document_idle', allFrames: false });
+    for (const match of INLINE_SCRIPT.matches) {
+      expect(OPTIONAL_HOST_PERMISSIONS).toContain(match);
+    }
+  });
 
   it('chrome: a service worker; the development key gives the documented id', () => {
     const key = devKey(root);

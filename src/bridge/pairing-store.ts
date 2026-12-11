@@ -1,8 +1,11 @@
 /**
  * Where the extension keeps its pairing (concept 4.1, 8): K_p as a non-extractable CryptoKey in the extension's
  * IndexedDB (structured-cloneable, so its bytes never pass through the extension's code again), and the pairing id
- * in `storage.local`. Nothing goes to `storage.sync`, so a pairing never follows the browser account to another
- * machine. Passwords, codes and candidate lists are never stored anywhere.
+ * beside it. Both are in the extension origin's IndexedDB, which content scripts cannot open: `storage.local` is
+ * readable by any content script of the extension, and while the inline menu is on one runs in every http(s)
+ * page, so a compromised page renderer could read it. Earlier versions kept the id in `storage.local`; it is moved
+ * once, on the first load, and deleted there. Nothing goes to `storage.sync`, so a pairing never follows the
+ * browser account to another machine. Passwords, codes and candidate lists are never stored anywhere.
  */
 
 import { PAIRING_ID } from './session';
@@ -50,6 +53,13 @@ function openDb(factory: IDBFactory): Promise<IDBDatabase> {
 
 async function withStore<T>(factory: IDBFactory, mode: IDBTransactionMode,
   action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const [result] = await withRequests<T>(factory, mode, (store) => [action(store)]);
+  return result as T;
+}
+
+/** Several requests in one transaction: all of them or none. */
+async function withRequests<T>(factory: IDBFactory, mode: IDBTransactionMode,
+  actions: (store: IDBObjectStore) => IDBRequest<T>[]): Promise<T[]> {
   const db = await openDb(factory);
   try {
     const tx = db.transaction(STORE, mode);
@@ -58,9 +68,9 @@ async function withStore<T>(factory: IDBFactory, mode: IDBTransactionMode,
       tx.onerror = () => reject(tx.error ?? new Error('IndexedDB'));
       tx.onabort = () => reject(tx.error ?? new Error('IndexedDB'));
     });
-    const result = await request(action(tx.objectStore(STORE)));
+    const results = await Promise.all(actions(tx.objectStore(STORE)).map((r) => request(r)));
     await done;
-    return result;
+    return results;
   } finally {
     db.close();
   }
@@ -74,24 +84,36 @@ function isPairingKey(value: unknown): value is CryptoKey {
 export function browserPairingStore(factory: IDBFactory, local: LocalArea): PairingStore {
   return {
     async load() {
-      const ids = await local.get(ID_NAME);
-      const pairingId = ids[ID_NAME];
+      const [key, stored] = await withRequests<unknown>(factory, 'readonly', (store) => [store.get(KEY_NAME),
+        store.get(ID_NAME)]);
+      let pairingId: unknown = stored;
+      if (pairingId === undefined) {
+        // an earlier version kept the id in storage.local: move it here once
+        const legacy = (await local.get(ID_NAME))[ID_NAME];
+        if (typeof legacy === 'string' && PAIRING_ID.test(legacy) && isPairingKey(key)) {
+          await withStore(factory, 'readwrite', (store) => store.put(legacy, ID_NAME));
+          pairingId = legacy;
+        }
+        if (legacy !== undefined) {
+          await local.remove(ID_NAME);
+        }
+      }
       if (typeof pairingId !== 'string' || !PAIRING_ID.test(pairingId)) {
         return null;
       }
-      const key = await withStore<unknown>(factory, 'readonly', (store) => store.get(KEY_NAME));
       return isPairingKey(key) ? { pairingId, key } : null;
     },
     async save(pairing) {
       if (!PAIRING_ID.test(pairing.pairingId) || !isPairingKey(pairing.key)) {
         throw new Error('invalid pairing');
       }
-      await withStore(factory, 'readwrite', (store) => store.put(pairing.key, KEY_NAME));
-      await local.set({ [ID_NAME]: pairing.pairingId });
+      await withRequests<IDBValidKey>(factory, 'readwrite', (store) => [store.put(pairing.key, KEY_NAME),
+        store.put(pairing.pairingId, ID_NAME)]);
+      await local.remove(ID_NAME);
     },
     async clear() {
       await local.remove(ID_NAME);
-      await withStore(factory, 'readwrite', (store) => store.delete(KEY_NAME));
+      await withRequests<undefined>(factory, 'readwrite', (store) => [store.delete(KEY_NAME), store.delete(ID_NAME)]);
     },
   };
 }
