@@ -137,6 +137,19 @@ describe('view', () => {
     expect(app.requests).toEqual([{ type: 'candidates', scheme: 'https', host: 'example.com', port: 443 }]);
   });
 
+  it('passes the app\'s lookalike of a page without logins on to the popup', async () => {
+    withLogins();
+    app.instances.get(A)!.lookalikes = { 'examp1e.com': 'example.com' };
+    await pair();
+    tab = { active: true, url: 'https://examp1e.com/login' };
+    injector.origin = 'https://examp1e.com';
+    const v = await view();
+    expect(v).toMatchObject({ kind: 'ready', vaults: [{ candidates: [], lookalike: 'example.com' }] });
+    tab = { active: true, url: 'https://example.com/login' };
+    injector.origin = 'https://example.com';
+    expect(await view()).toMatchObject({ kind: 'ready', vaults: [{ lookalike: null }] });
+  });
+
   it('asks nothing for a sandboxed document (self.origin "null") or a non-web page', async () => {
     withLogins();
     await pair();

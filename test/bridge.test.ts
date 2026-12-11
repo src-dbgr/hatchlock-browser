@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Bridge, type Connection } from '../src/bridge/bridge';
+import { Bridge, parseCandidates, type Connection } from '../src/bridge/bridge';
 import { importPairingKey } from '../src/bridge/crypto';
 import { parseSecretFrame, secretFrame } from '../src/bridge/frames';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
@@ -352,5 +352,53 @@ describe('secret frames', () => {
     expect(parseSecretFrame(first)).toBeNull();
     const empty = parseSecretFrame(secretFrame('username', new Uint8Array(0)))!;
     expect(empty.value.length).toBe(0);
+  });
+});
+
+describe('lookalike', () => {
+  const base = { type: 'candidates', vault: 'Personal', candidates: [] };
+  const lookalike = (value: unknown, host = 'g1thub.com') =>
+    parseCandidates(A, { ...base, lookalike: value }, host).lookalike;
+
+  it('takes one canonical registrable domain from an answer without candidates', () => {
+    expect(lookalike('github.com')).toBe('github.com');
+    expect(lookalike('example.co.uk', 'example.co')).toBe('example.co.uk');
+    expect(lookalike('xn--fa-hia.de', 'fass.de')).toBe('xn--fa-hia.de');
+    expect(lookalike('my_site.example', 'my-site.example')).toBe('my_site.example');
+    expect(parseCandidates(A, base, 'g1thub.com').lookalike).toBeNull();
+  });
+
+  it('ignores a malformed value without failing the answer', () => {
+    for (const value of [42, null, true, {}, ['github.com'], '', 'github', 'GitHub.com', 'github.com.', '.github.com',
+      'git hub.com', 'github.com/login', 'https://github.com', 'user@github.com', 'github.com:443', '1.2.3.4',
+      '127.0.0.1', 'example.0x7f', '[::1]', 'g\u0456thub.com', 'xn--.com', `${'a'.repeat(64)}.com`,
+      `${'a.'.repeat(126)}com`, 'a..com', '<b>github.com</b>']) {
+      expect(lookalike(value), JSON.stringify(value)).toBeNull();
+    }
+  });
+
+  it('ignores the page\'s own host and its parent domains', () => {
+    expect(lookalike('github.com', 'github.com')).toBeNull();
+    expect(lookalike('github.com', 'gist.github.com')).toBeNull();
+    expect(lookalike('github.com', 'notgithub.com')).toBe('github.com');
+  });
+
+  it('ignores a lookalike beside candidates', () => {
+    const answer = { ...base, lookalike: 'github.com', candidates: [{ ref: 'r1', title: 'T', username: 'u',
+      matchedHost: 'example.com', match: 'exact', reprompt: false, hasTotp: false }] };
+    expect(parseCandidates(A, answer, 'example.com').lookalike).toBeNull();
+  });
+
+  it('comes through a session from the app', async () => {
+    app.addInstance(A, 'UNLOCKED', []);
+    app.instances.get(A)!.lookalikes = { 'g1thub.com': 'github.com', 'bad.example': 'not a host' };
+    await paired();
+    const session = (await connect())[0]!.session!;
+    const page = (host: string): PageInfo => ({ origin: `https://${host}`, scheme: 'https', host, port: 443 });
+    expect(await bridge.candidates(session, page('g1thub.com'))).toMatchObject({ candidates: [],
+      lookalike: 'github.com' });
+    expect((await bridge.candidates(session, page('bad.example'))).lookalike).toBeNull();
+    expect((await bridge.candidates(session, page('other.example'))).lookalike).toBeNull();
+    expect(session.alive).toBe(true);
   });
 });

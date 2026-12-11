@@ -1,3 +1,4 @@
+import { decodePunycode } from './idn';
 import type { PageInfo } from './messages';
 
 /**
@@ -59,4 +60,40 @@ export function browserName(target: 'chrome' | 'firefox', brands: readonly strin
     return 'Chrome';
   }
   return 'Chromium';
+}
+
+/**
+ * A domain as the URL Standard serialises it, kept to what a saved site plausibly is: lower-case ASCII letters,
+ * digits, hyphens and underscores, two labels or more of at most 63 characters.
+ */
+const DOMAIN = /^[a-z0-9_-]{1,63}(\.[a-z0-9_-]{1,63})+$/;
+/** The last label of a host that the URL Standard parses as an IPv4 address ("ends in a number"). */
+const NUMBER = /^(\d+|0x[0-9a-f]*)$/;
+
+/**
+ * The `lookalike` of a `candidates` answer (API.md), or null if it is not one: a canonical domain of at most 253
+ * characters (no IP address, no trailing dot, every A-label decodable and not empty) that the browser's URL parser leaves
+ * unchanged, and neither the page's host nor a parent domain of it.
+ */
+export function lookalikeOf(value: unknown, pageHost: string): string | null {
+  if (typeof value !== 'string' || value.length > 253 || !DOMAIN.test(value)) {
+    return null;
+  }
+  const labels = value.split('.');
+  if (NUMBER.test(labels[labels.length - 1]!)) {
+    return null;
+  }
+  if (labels.some((label) => /^xn--/.test(label) && !decodePunycode(label.slice(4)))) {
+    return null;
+  }
+  let parsed: string;
+  try {
+    parsed = new URL(`https://${value}/`).hostname;
+  } catch {
+    return null;
+  }
+  if (parsed !== value || value === pageHost || pageHost.endsWith(`.${value}`)) {
+    return null;
+  }
+  return value;
 }

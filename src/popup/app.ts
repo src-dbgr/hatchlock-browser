@@ -322,6 +322,11 @@ export class Popup {
     if (page.scheme === 'http') {
       root.append(el('p', 'This page is not encrypted (http). Only logins saved for http are offered.', 'warning'));
     }
+    const any = view.vaults.some((v) => v.candidates.length > 0);
+    const lookalikes = any ? [] : [...new Set(view.vaults.flatMap((v) => (v.lookalike === null ? [] : [v.lookalike])))];
+    for (const site of lookalikes) {
+      this.lookalike(root, site, page.host);
+    }
     if (view.lookupProblem !== null) {
       const box = el('div', undefined, 'notice');
       box.append(el('p', view.lookupProblem === 'CONFIRM_IN_APP'
@@ -338,8 +343,7 @@ export class Popup {
       root.append(el('p', `${view.noAccess} open ${view.noAccess === 1 ? 'vault has' : 'vaults have'} no browser `
         + 'access.', 'muted'));
     }
-    const any = view.vaults.some((v) => v.candidates.length > 0);
-    if (!any && view.lookupProblem === null) {
+    if (!any && lookalikes.length === 0 && view.lookupProblem === null) {
       root.append(el('p', `No logins for ${displayHost(page.host)}.`, 'muted'));
     }
     for (const vault of view.vaults) {
@@ -347,6 +351,19 @@ export class Popup {
         this.vault(root, vault, page.host, view.vaults.length > 1);
       }
     }
+  }
+
+  /**
+   * The warning for a page that resembles a saved site (concept 6.4): both hosts, each with its punycode when it
+   * has an A-label, so the difference is visible. Nothing to fill and no button.
+   */
+  private lookalike(root: HTMLElement, site: string, pageHost: string): void {
+    const box = el('div', undefined, 'lookalike');
+    box.setAttribute('role', 'alert');
+    box.append(el('p', `This is not ${displayHost(site)}.`, 'lookalike-title'));
+    box.append(el('p', `You saved a login for ${displayHost(site)}; this page is ${displayHost(pageHost)}. `
+      + 'Hatchlock fills nothing here. If you want that site, type its address yourself.'));
+    root.append(box);
   }
 
   private vault(root: HTMLElement, vault: VaultView, pageHost: string, named: boolean): void {

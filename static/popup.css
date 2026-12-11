@@ -44,6 +44,24 @@ p {
   word-break: break-all;
 }
 
+.lookalike {
+  border: 2px solid var(--danger);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.lookalike-title {
+  color: var(--danger);
+  font-weight: 600;
+  margin-top: 0;
+}
+
+.lookalike-weak {
+  overflow-wrap: anywhere;
+}
+
 ul {
   list-style: none;
   margin: 0;

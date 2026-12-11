@@ -24,6 +24,8 @@ export interface FakeInstance {
   browserAccess: boolean;
   /** Answers every secret with this error (CONFIRM_IN_APP, REPROMPT, RATE_LIMITED …). */
   secretError?: string;
+  /** The `lookalike` of a page host without candidates (any value, to test malformed ones). */
+  lookalikes?: Record<string, unknown>;
 }
 
 const ascii = (s: string) => Buffer.from(s, 'ascii');
@@ -214,7 +216,9 @@ class AppConnection {
           return { ref, title: login.title, username: login.username, matchedHost: login.matchedHost,
             match: login.match, reprompt: login.reprompt === true, hasTotp: login.totp !== undefined };
         });
-        return this.seal(json({ type: 'candidates', vault: this.instance.vault, candidates }));
+        const lookalike = this.instance.lookalikes?.[String(request.host)];
+        return this.seal(json({ type: 'candidates', vault: this.instance.vault, candidates,
+          ...(lookalike === undefined ? {} : { lookalike }) }));
       }
       case 'secret':
       case 'copyTotp': {

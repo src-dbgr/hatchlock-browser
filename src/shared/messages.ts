@@ -30,6 +30,11 @@ export interface VaultView {
   readonly vault: string;
   readonly candidates: readonly CandidateView[];
   readonly truncated: boolean;
+  /**
+   * Only without candidates: the registrable domain (ASCII) of a saved login that the page strongly resembles
+   * without being it (concept 6.4). A warning, never something to fill.
+   */
+  readonly lookalike: string | null;
 }
 
 /** Why the page gets no candidates. */

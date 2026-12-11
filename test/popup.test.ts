@@ -14,7 +14,7 @@ function candidate(over: Partial<CandidateView> = {}): CandidateView {
 
 function readyView(candidates: CandidateView[], over: Partial<Extract<View, { kind: 'ready' }>> = {}): View {
   return { kind: 'ready', page, pageProblem: null, vaults: [{ instance: A, vault: 'Personal', candidates,
-    truncated: false }], locked: 0, noAccess: 0, lookupProblem: null, ...over };
+    truncated: false, lookalike: null }], locked: 0, noAccess: 0, lookupProblem: null, ...over };
 }
 
 let requests: Request[];
@@ -186,6 +186,43 @@ describe('candidates', () => {
       vaults: [] }));
     expect(screen.getByText(/not encrypted/)).toBeTruthy();
     expect(screen.getByText('No logins for example.com.')).toBeTruthy();
+  });
+
+  it('warns on a lookalike instead of saying "No logins", naming both hosts, with nothing to fill', async () => {
+    const lookalikePage = { origin: 'https://g1thub.com', scheme: 'https' as const, host: 'g1thub.com', port: 443 };
+    await open(readyView([], { page: lookalikePage, vaults: [{ instance: A, vault: 'Personal', candidates: [],
+      truncated: false, lookalike: 'github.com' }] }));
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('This is not github.com.');
+    expect(alert.textContent).toContain('You saved a login for github.com; this page is g1thub.com.');
+    expect(screen.queryByText(/No logins/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Fill/ })).toBeNull();
+    expect(alert.querySelector('button, a, input')).toBeNull();
+  });
+
+  it('shows the punycode of a confusable host in the warning, and markup as text', async () => {
+    const homograph = { origin: 'https://xn--gthub-n2e.com', scheme: 'https' as const, host: 'xn--gthub-n2e.com',
+      port: 443 };
+    await open(readyView([], { page: homograph, vaults: [{ instance: A, vault: 'Personal', candidates: [],
+      truncated: false, lookalike: 'github.com' }] }));
+    expect(screen.getByRole('alert').textContent).toContain(
+      'this page is g\u0456thub.com (xn--gthub-n2e.com).');
+    document.body.innerHTML = '';
+    await open(readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+      lookalike: '<img src=x onerror=alert(1)>' }] }));
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('names each imitated site once across vaults, and never beside logins', async () => {
+    const vault = (instance: string, lookalike: string | null, candidates: CandidateView[] = []) => ({
+      instance, vault: instance, candidates, truncated: false, lookalike });
+    await open(readyView([], { vaults: [vault(A, 'example.org'), vault('b', 'example.org'), vault('c', 'example.net')] }));
+    expect(screen.getAllByRole('alert').map((a) => a.querySelector('.lookalike-title')?.textContent)).toEqual([
+      'This is not example.org.', 'This is not example.net.']);
+    document.body.innerHTML = '';
+    await open(readyView([], { vaults: [vault(A, null, [candidate()]), vault('b', 'example.org')] }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Example')).toBeTruthy();
   });
 
   it('says why a page gets no candidates', async () => {

@@ -9,6 +9,7 @@
  */
 
 import type { CandidateView, PageInfo, VaultView } from '../shared/messages';
+import { lookalikeOf } from '../shared/origin';
 import { fromBase64, importPairingKey } from './crypto';
 import type { PairingStore } from './pairing-store';
 import {
@@ -63,8 +64,11 @@ function text(value: unknown, max: number): string | null {
   return typeof value === 'string' && value.length <= max ? value : null;
 }
 
-/** Checks a `candidates` answer; anything malformed is a protocol failure. */
-export function parseCandidates(instance: string, message: Message): VaultView {
+/**
+ * Checks a `candidates` answer for the page with host `pageHost`; anything malformed is a protocol failure, except
+ * the optional `lookalike`, which is dropped if malformed and taken only from an answer without candidates.
+ */
+export function parseCandidates(instance: string, message: Message, pageHost: string): VaultView {
   const vault = text(message.vault, 200);
   const list = message.candidates;
   if (message.type !== 'candidates' || vault === null || !Array.isArray(list) || list.length > MAX_CANDIDATES) {
@@ -86,7 +90,8 @@ export function parseCandidates(instance: string, message: Message): VaultView {
     }
     return { instance, ref, title, username, matchedHost, match: c.match, reprompt: c.reprompt, hasTotp: c.hasTotp };
   });
-  return { instance, vault, candidates, truncated: message.truncated === true };
+  const lookalike = candidates.length === 0 ? lookalikeOf(message.lookalike, pageHost) : null;
+  return { instance, vault, candidates, truncated: message.truncated === true, lookalike };
 }
 
 export class Bridge {
@@ -240,7 +245,7 @@ export class Bridge {
     const message = json(session, answer);
     throwIfError(message);
     try {
-      return parseCandidates(session.instance, message);
+      return parseCandidates(session.instance, message, page.host);
     } catch (e) {
       session.end(); // a malformed answer: the other side does not follow the protocol
       throw e;
