@@ -41,7 +41,8 @@ beforeEach(() => {
   (Document.prototype as { elementsFromPoint?: unknown }).elementsFromPoint = function (x: number, y: number) {
     return stack.filter((el) => {
       const r = rects.get(el);
-      return r !== undefined && el.isConnected && x >= r.left && x <= r.left + r.width && y >= r.top
+      // as in browsers, an element that takes no pointer events is not hit
+      return r !== undefined && el.isConnected && getComputedStyle(el).pointerEvents !== 'none' && x >= r.left && x <= r.left + r.width && y >= r.top
         && y <= r.top + r.height;
     }).reverse();
   };
@@ -257,6 +258,144 @@ describe('fill: guards (concept 7.3), all checked before any write', () => {
     });
     expect(await fill()).toMatchObject({ ok: true });
     expect(byId('pass').value).toBe('secret');
+  });
+});
+
+describe('fill: stricter visibility (M1)', () => {
+  for (const [property, value] of [['filter', 'opacity(0)'], ['clip-path', 'inset(50%)'],
+    ['mask-image', 'linear-gradient(transparent, transparent)'], ['-webkit-mask-image', 'url(x.png)'],
+    ['mix-blend-mode', 'multiply'], ['backdrop-filter', 'blur(2px)']] as const) {
+    for (const where of ['pass', 'login', 'body', 'html'] as const) {
+      it(`refuses ${property} on ${where}`, async () => {
+        document.body.innerHTML = LOGIN;
+        layoutInputs();
+        const target = where === 'body' ? document.body : where === 'html' ? document.documentElement : byId(where);
+        target.style.setProperty(property, value);
+        byId('pass').focus();
+        expect(await fill()).toEqual({ ok: false, reason: 'FORM_HIDDEN' });
+        expect(byId('pass').value).toBe('');
+      });
+    }
+  }
+
+  it('hit-tests the corners as well: an overlay that leaves only the centre free is refused', async () => {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    const top = document.createElement('div');
+    document.body.append(top);
+    layout(top, 0, 50, 1024, 12); // covers the upper part of the password field (top 50 to 80), not its centre
+    byId('pass').focus();
+    expect(await fill()).toEqual({ ok: false, reason: 'FORM_HIDDEN' });
+  });
+
+  it('finds an overlay with pointer-events: none that paints (it is not hit by elementsFromPoint)', async () => {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    const cover = document.createElement('div');
+    cover.style.pointerEvents = 'none';
+    cover.style.backgroundColor = 'white';
+    document.body.append(cover);
+    layout(cover, 0, 0, 1024, 768);
+    byId('pass').focus();
+    expect(await fill()).toEqual({ ok: false, reason: 'FORM_HIDDEN' });
+    cover.style.backgroundColor = 'transparent';
+    const image = document.createElement('img');
+    image.style.pointerEvents = 'none';
+    document.body.append(image);
+    layout(image, 0, 0, 1024, 768);
+    expect(await fill()).toEqual({ ok: false, reason: 'FORM_HIDDEN' });
+  });
+
+  it('accepts a transparent floating label with pointer-events: none over the field', async () => {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    const label = document.createElement('label');
+    label.textContent = 'Password';
+    label.style.pointerEvents = 'none';
+    label.style.position = 'absolute';
+    byId('login').append(label);
+    layout(label, 14, 55, 80, 20);
+    expect(await fill()).toMatchObject({ ok: true });
+  });
+
+  it('walks the flat tree: a slot wrapped in opacity 0 inside an open shadow root is refused', async () => {
+    document.body.innerHTML = `<x-wrap id="host">${LOGIN}</x-wrap>`;
+    const root = byId<HTMLElement>('host').attachShadow({ mode: 'open' });
+    root.innerHTML = '<div style="opacity:0"><slot></slot></div>';
+    layoutInputs();
+    expect(await fill()).toEqual({ ok: false, reason: 'NO_FORM' });
+    byId('pass').focus();
+    expect(await fill()).toEqual({ ok: false, reason: 'FORM_HIDDEN' });
+    root.querySelector('div')!.style.opacity = '1';
+    expect(await fill()).toMatchObject({ ok: true });
+  });
+
+  it('walks into closed shadow roots through the extension API, and refuses unslotted content', async () => {
+    document.body.innerHTML = `<x-wrap id="host">${LOGIN}</x-wrap>`;
+    const host = byId<HTMLElement>('host');
+    const root = host.attachShadow({ mode: 'closed' });
+    root.innerHTML = '<div style="opacity:0"><slot></slot></div>';
+    const g = globalThis as { chrome?: unknown };
+    g.chrome = { dom: { openOrClosedShadowRoot: (e: HTMLElement) => (e === host ? root : e.shadowRoot) } };
+    try {
+      layoutInputs();
+      byId('pass').focus();
+      expect(await fill()).toEqual({ ok: false, reason: 'FORM_HIDDEN' });
+      root.innerHTML = '<div>nothing slotted</div>';
+      expect(await fill()).toEqual({ ok: false, reason: 'FORM_HIDDEN' });
+    } finally {
+      delete g.chrome;
+    }
+  });
+});
+
+describe('fill: form rules on the focused path (L1)', () => {
+  it('refuses a focused password field when the form has another one', async () => {
+    document.body.innerHTML = `<form><input id="user" type="text"><input id="p1" type="password">
+      <input id="p2" type="password"></form>`;
+    layoutInputs();
+    byId('p1').focus();
+    expect(await fill()).toEqual({ ok: false, reason: 'NO_FORM' });
+  });
+
+  it('refuses a focused new-password field, and a form with one', async () => {
+    document.body.innerHTML = `<form><input id="user" type="text">
+      <input id="pass" type="password" autocomplete="new-password"></form>`;
+    layoutInputs();
+    byId('pass').focus();
+    expect(await fill()).toEqual({ ok: false, reason: 'NO_FORM' });
+    byId('user').focus();
+    expect(await fill()).toEqual({ ok: false, reason: 'NO_FORM' });
+  });
+
+  it('does not take a focused search or comment field for the username', async () => {
+    document.body.innerHTML = `<input id="q" type="text" name="q">${LOGIN}`;
+    layoutInputs();
+    byId('q').focus();
+    expect(await fill()).toMatchObject({ ok: true, username: true, password: true });
+    expect(byId('q').value).toBe('');
+    expect(byId('user').value).toBe('ann@example.com');
+    document.body.innerHTML = '<textarea id="c"></textarea><input id="comment" type="text" name="comment">';
+    rects.clear();
+    stack = [];
+    layoutInputs();
+    byId('comment').focus();
+    expect(await fill()).toEqual({ ok: false, reason: 'NO_FORM' });
+  });
+
+  it('takes a focused field that says it is the login name (first step of two)', async () => {
+    document.body.innerHTML = '<form><input id="user" type="text" name="login"></form>';
+    layoutInputs();
+    byId('user').focus();
+    expect(await fill()).toEqual({ ok: true, username: true, password: false, code: false });
+  });
+
+  it('never clears a field the check did not find (an empty value is not written)', async () => {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    byId('pass').value = 'typed by the user';
+    expect(await fill(true, 'ann', '')).toMatchObject({ ok: true });
+    expect(byId('pass').value).toBe('typed by the user');
   });
 });
 
