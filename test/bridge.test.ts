@@ -1,0 +1,330 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Bridge, type Connection } from '../src/bridge/bridge';
+import { importPairingKey } from '../src/bridge/crypto';
+import { parseSecretFrame, secretFrame } from '../src/bridge/frames';
+import { memoryPairingStore } from '../src/bridge/pairing-store';
+import { BridgeFailure } from '../src/bridge/relay';
+import type { PageInfo } from '../src/shared/messages';
+import { FakeHatchlock } from './fake-hatchlock';
+
+const A = '0123456789abcdef';
+const B = 'fedcba9876543210';
+const PAGE: PageInfo = { origin: 'https://example.com', scheme: 'https', host: 'example.com', port: 443 };
+const decoder = new TextDecoder();
+
+let app: FakeHatchlock;
+let store: ReturnType<typeof memoryPairingStore>;
+let bridge: Bridge;
+
+async function paired(): Promise<void> {
+  const { pairingId, key } = app.pair();
+  store.current = { pairingId, key: await importPairingKey(new Uint8Array(key)) };
+}
+
+async function code(error: Promise<unknown>): Promise<string> {
+  try {
+    await error;
+  } catch (e) {
+    return e instanceof BridgeFailure ? e.code : 'not a BridgeFailure';
+  }
+  return 'resolved';
+}
+
+async function connect(): Promise<Connection[]> {
+  return bridge.connectAll(await bridge.status());
+}
+
+beforeEach(() => {
+  app = new FakeHatchlock();
+  store = memoryPairingStore();
+  bridge = new Bridge({ connect: app.connect, caller: app.caller, store, timeoutMs: 200 });
+});
+
+describe('status and start', () => {
+  it('reports NOT_RUNNING and starts the app through the relay', async () => {
+    expect(await bridge.status()).toEqual({ state: 'NOT_RUNNING' });
+    await bridge.start();
+    expect(app.starts).toBe(1);
+  });
+
+  it('passes the relay\'s start errors on', async () => {
+    app.startError = 'START_FAILED';
+    expect(await code(bridge.start())).toBe('START_FAILED');
+    app.startError = 'RATE_LIMITED';
+    expect(await code(bridge.start())).toBe('RATE_LIMITED');
+  });
+
+  it('tells a missing host registration from a relay that exits', async () => {
+    app.connectError = 'Specified native messaging host not found.';
+    expect(await code(bridge.status())).toBe('NO_HOST');
+    bridge.closeAll();
+    app.connectError = 'Native host has exited.';
+    expect(await code(bridge.status())).toBe('HOST_EXITED');
+  });
+
+  it('lists every live instance with its state', async () => {
+    app.addInstance(A, 'UNLOCKED');
+    app.addInstance(B, 'LOCKED');
+    expect(await bridge.status()).toEqual({ state: 'RUNNING', instances: [
+      { instance: A, state: 'UNLOCKED' }, { instance: B, state: 'LOCKED' }] });
+  });
+
+  it('refuses a malformed status answer', async () => {
+    app.addInstance('not-a-handle', 'UNLOCKED');
+    expect(await code(bridge.status())).toBe('PROTOCOL');
+  });
+
+  it('opens the UI of a locked instance through its own port', async () => {
+    app.addInstance(A, 'LOCKED');
+    expect(await bridge.openApp()).toBe('opened');
+    expect(app.opened).toBe(1);
+  });
+
+  it('times out when the relay does not answer', async () => {
+    app.silent = true;
+    expect(await code(bridge.status())).toBe('TIMEOUT');
+  });
+});
+
+describe('pairing', () => {
+  beforeEach(() => {
+    app.addInstance(A, 'UNLOCKED', [{ title: 'Example', username: 'ann', password: 'pw', host: 'example.com',
+      matchedHost: 'example.com', match: 'exact' }]);
+  });
+
+  it('pairs with the code from the app, stores a non-extractable key and opens a session', async () => {
+    const pending = await bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome');
+    expect(pending.attemptsLeft).toBe(3);
+    expect(app.lastPairBegin).toEqual({ type: 'pair.begin', browser: 'Chrome', label: 'Chrome' });
+    expect(bridge.pendingPairing).not.toBeNull();
+    await bridge.pairConfirm('482913');
+    expect(store.current?.key.extractable).toBe(false);
+    expect(store.current?.pairingId).toMatch(/^[0-9a-f]{32}$/);
+    expect(bridge.pendingPairing).toBeNull();
+    expect(bridge.session(A)?.alive).toBe(true);
+    const vault = await bridge.candidates(bridge.session(A)!, PAGE);
+    expect(vault.candidates.map((c) => c.title)).toEqual(['Example']);
+  });
+
+  it('counts wrong codes down and ends the pairing at the third', async () => {
+    await bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome');
+    const first = bridge.pairConfirm('000000').catch((e: unknown) => e);
+    expect(await first).toMatchObject({ code: 'WRONG_CODE', attemptsLeft: 2 });
+    expect(bridge.pendingPairing?.attemptsLeft).toBe(2);
+    expect(await code(bridge.pairConfirm('000001'))).toBe('WRONG_CODE');
+    expect(await code(bridge.pairConfirm('000002'))).toBe('PAIRING_FAILED');
+    expect(bridge.pendingPairing).toBeNull();
+    expect(store.current).toBeNull();
+  });
+
+  it('needs an unlocked instance and reports a busy pairing', async () => {
+    app.lock(A);
+    expect(await code(bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome'))).toBe('LOCKED');
+    app.instances.get(A)!.state = 'UNLOCKED';
+    app.pairingBusy = true;
+    expect(await code(bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome'))).toBe('PAIRING_BUSY');
+  });
+
+  it('confirms only on the connection that began the pairing', async () => {
+    expect(await code(bridge.pairConfirm('482913'))).toBe('NO_PENDING_PAIRING');
+  });
+});
+
+describe('sessions', () => {
+  beforeEach(async () => {
+    app.addInstance(A, 'UNLOCKED', [
+      { title: 'Example', username: 'ann', password: 'pässword', host: 'example.com', matchedHost: 'example.com',
+        match: 'exact', totp: '123456' },
+      { title: 'Accounts', username: 'bob', password: 'pw2', host: 'example.com', matchedHost: 'accounts.example.com',
+        match: 'site', reprompt: true },
+    ]);
+    await paired();
+  });
+
+  it('says hello, checks the MAC, and exchanges sealed requests and answers', async () => {
+    const [connection] = await connect();
+    expect(connection?.failure).toBeNull();
+    const session = connection!.session!;
+    const vault = await bridge.candidates(session, PAGE);
+    expect(vault).toMatchObject({ instance: A, vault: 'Personal', truncated: false });
+    expect(vault.candidates).toEqual([
+      expect.objectContaining({ title: 'Example', username: 'ann', match: 'exact', hasTotp: true, reprompt: false }),
+      expect.objectContaining({ title: 'Accounts', matchedHost: 'accounts.example.com', match: 'site', reprompt: true }),
+    ]);
+    const ref = vault.candidates[0]!.ref;
+    const secret = await bridge.secret(session, ref, PAGE, 'password');
+    expect(secret.secret.what).toBe('password');
+    expect(decoder.decode(secret.secret.value)).toBe('pässword');
+    const view = secret.secret.value;
+    secret.wipe();
+    expect([...view].every((b) => b === 0)).toBe(true);
+    await bridge.copyTotp(session, ref, PAGE);
+    expect(app.copied).toEqual(['123456']);
+    // what went over the wire: only scheme, host and port of the page, never a URL or a path
+    expect(app.requests[0]).toEqual({ type: 'candidates', scheme: 'https', host: 'example.com', port: 443 });
+    // the relay saw nothing in clear after hello
+    const wire = app.ports.flatMap((p) => p.sent).filter((m) => 's' in m);
+    expect(wire.length).toBeGreaterThan(0);
+    expect(JSON.stringify(wire)).not.toContain('example.com');
+  });
+
+  it('keeps one session and reuses it', async () => {
+    await connect();
+    await connect();
+    expect(app.sessionsOpened).toBe(1);
+  });
+
+  it('passes sealed errors on and keeps the session', async () => {
+    const session = (await connect())[0]!.session!;
+    app.instances.get(A)!.secretError = 'CONFIRM_IN_APP';
+    const ref = (await bridge.candidates(session, PAGE)).candidates[0]!.ref;
+    expect(await code(bridge.secret(session, ref, PAGE, 'password'))).toBe('CONFIRM_IN_APP');
+    app.instances.get(A)!.secretError = 'REPROMPT';
+    expect(await code(bridge.secret(session, ref, PAGE, 'password'))).toBe('REPROMPT');
+    expect(await code(bridge.secret(session, 'unknownref', PAGE, 'password'))).toBe('NOT_FOUND');
+    expect(session.alive).toBe(true);
+    // the username is free and still answered
+    const user = await bridge.secret(session, ref, PAGE, 'username');
+    expect(decoder.decode(user.secret.value)).toBe('ann');
+    user.wipe();
+  });
+
+  it('ends the session on a replayed answer', async () => {
+    const session = (await connect())[0]!.session!;
+    await bridge.candidates(session, PAGE);
+    app.replayNext = true;
+    expect(await code(bridge.candidates(session, PAGE))).toBe('SESSION_ENDED');
+    expect(session.alive).toBe(false);
+  });
+
+  it('ends the session on a skipped sequence number', async () => {
+    const session = (await connect())[0]!.session!;
+    app.skipNext = true;
+    expect(await code(bridge.candidates(session, PAGE))).toBe('SESSION_ENDED');
+    expect(session.alive).toBe(false);
+  });
+
+  it('ends the session on an altered answer or one under another key', async () => {
+    let session = (await connect())[0]!.session!;
+    app.tamperNext = true;
+    expect(await code(bridge.candidates(session, PAGE))).toBe('SESSION_ENDED');
+    expect(session.alive).toBe(false);
+    session = (await connect())[0]!.session!;
+    app.wrongKeyNext = true;
+    expect(await code(bridge.candidates(session, PAGE))).toBe('SESSION_ENDED');
+    expect(session.alive).toBe(false);
+    // the next view opens a new session
+    expect((await connect())[0]?.session?.alive).toBe(true);
+  });
+
+  it('refuses a secret answer for another field', async () => {
+    const session = (await connect())[0]!.session!;
+    const ref = (await bridge.candidates(session, PAGE)).candidates[0]!.ref;
+    app.wrongWhat = true;
+    expect(await code(bridge.secret(session, ref, PAGE, 'password'))).toBe('PROTOCOL');
+    expect(session.alive).toBe(false);
+  });
+
+  it('ends on a lock (clear LOCKED) and finds the instance locked afterwards', async () => {
+    const session = (await connect())[0]!.session!;
+    app.lock(A);
+    expect(await code(bridge.candidates(session, PAGE))).toBe('LOCKED');
+    expect(session.alive).toBe(false);
+    expect(await bridge.status()).toEqual({ state: 'RUNNING', instances: [{ instance: A, state: 'LOCKED' }] });
+    expect(bridge.session(A)).toBeNull();
+  });
+
+  it('ends when the relay says detached', async () => {
+    const session = (await connect())[0]!.session!;
+    app.portOf(A)!.detach();
+    await Promise.resolve();
+    expect(session.alive).toBe(false);
+    expect(await code(bridge.candidates(session, PAGE))).toBe('SESSION_ENDED');
+  });
+
+  it('shows UNPAIRED for a removed pairing and never deletes the key on it', async () => {
+    app.pairings.clear();
+    const [connection] = await connect();
+    expect(connection?.failure).toBe('UNPAIRED');
+    expect(store.current).not.toBeNull();
+  });
+
+  it('reports NO_ACCESS for a vault without browser access', async () => {
+    app.instances.get(A)!.browserAccess = false;
+    expect((await connect())[0]?.failure).toBe('NO_ACCESS');
+  });
+
+  it('refuses a host that does not hold the pairing (wrong hello MAC)', async () => {
+    app.rogue = true;
+    expect((await connect())[0]?.failure).toBe('ROGUE');
+    expect(app.portOf(A)).toBeUndefined();
+  });
+
+  it('refuses a session under another pairing key', async () => {
+    store.current = { pairingId: store.current!.pairingId, key: await importPairingKey(new Uint8Array(32).fill(7)) };
+    expect((await connect())[0]?.failure).toBe('ROGUE');
+  });
+
+  it('disconnects: tells the app with unpair and deletes the key', async () => {
+    await connect();
+    expect(await bridge.disconnect()).toBe(true);
+    expect(app.pairings.size).toBe(0);
+    expect(store.current).toBeNull();
+  });
+
+  it('disconnects locally when the app cannot be told', async () => {
+    app.lock(A);
+    expect(await bridge.disconnect()).toBe(false);
+    expect(store.current).toBeNull();
+    expect(app.pairings.size).toBe(1);
+  });
+});
+
+describe('several instances', () => {
+  it('opens one port and one session per unlocked instance', async () => {
+    app.addInstance(A, 'UNLOCKED', [{ title: 'Work', username: 'w', password: 'p', host: 'example.com',
+      matchedHost: 'example.com', match: 'exact' }], 'Work');
+    app.addInstance(B, 'UNLOCKED', [{ title: 'Home', username: 'h', password: 'q', host: 'example.com',
+      matchedHost: 'example.com', match: 'exact' }], 'Home');
+    app.addInstance('1111111111111111', 'LOCKED');
+    await paired();
+    const connections = await connect();
+    expect(connections.map((c) => [c.instance, c.failure])).toEqual([[A, null], [B, null]]);
+    expect(app.portOf(A)).not.toBe(app.portOf(B));
+    const vaults = await Promise.all(connections.map((c) => bridge.candidates(c.session!, PAGE)));
+    expect(vaults.map((v) => [v.vault, v.candidates[0]?.title])).toEqual([['Work', 'Work'], ['Home', 'Home']]);
+    // a secret of one instance is asked of that instance's session
+    const ref = vaults[1]!.candidates[0]!.ref;
+    expect(await code(bridge.secret(bridge.session(A)!, ref, PAGE, 'password'))).toBe('NOT_FOUND');
+    const secret = await bridge.secret(bridge.session(B)!, ref, PAGE, 'password');
+    expect(decoder.decode(secret.secret.value)).toBe('q');
+    secret.wipe();
+  });
+
+  it('drops the port of an instance that is gone', async () => {
+    app.addInstance(A, 'UNLOCKED');
+    app.addInstance(B, 'UNLOCKED');
+    await paired();
+    await connect();
+    app.instances.delete(B);
+    await connect();
+    expect(bridge.session(B)).toBeNull();
+    expect(bridge.session(A)).not.toBeNull();
+  });
+});
+
+describe('secret frames', () => {
+  it('parses what and value, and refuses malformed frames', () => {
+    const frame = secretFrame('password', new TextEncoder().encode('ß€'));
+    const parsed = parseSecretFrame(frame)!;
+    expect(parsed.what).toBe('password');
+    expect(decoder.decode(parsed.value)).toBe('ß€');
+    expect(parseSecretFrame(frame.slice(0, frame.length - 1))).toBeNull();
+    expect(parseSecretFrame(new Uint8Array([...frame, 0]))).toBeNull();
+    const first = frame.slice();
+    first[0] = 1;
+    expect(parseSecretFrame(first)).toBeNull();
+    const empty = parseSecretFrame(secretFrame('username', new Uint8Array(0)))!;
+    expect(empty.value.length).toBe(0);
+  });
+});
