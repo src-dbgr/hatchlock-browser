@@ -116,6 +116,7 @@
       "direction" : 0,
       "sequence" : 1,
       "checkedBy" : [
+        "app",
         "extension"
       ]
     },
@@ -124,6 +125,16 @@
       "direction" : 3,
       "sequence" : 1,
       "checkedBy" : [
+        "app",
+        "extension"
+      ]
+    },
+    {
+      "name" : "direction 0xff",
+      "direction" : 255,
+      "sequence" : 1,
+      "checkedBy" : [
+        "app",
         "extension"
       ]
     }

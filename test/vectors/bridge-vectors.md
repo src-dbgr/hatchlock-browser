@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `c19f061b2f68cad5b4e06abf259ddd140449eee8cffd9c07ca025fd84acbddab`
+SHA-256: `ac9e5375c37e695eadc9c396b7e8e53b36cf872c8fb6d8e49eb15fda565351c8`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -27,7 +27,7 @@ and `envelope` are the exact text of one protocol message (JSON as sent, byte fo
 |---|---|
 | `keys` | `K_h`, `K_enc` and the hello MAC from `K_p`, `n_e`, `n_a`, `I`, `O` and the pairing id, with the HKDF salt, both `info` strings and the MAC transcript. `helloKey` (`K_h`) never leaves the app's key derivation; it is given for implementations that can read it |
 | `nonces` | the GCM nonce `dir \|\| s` (`s` as 11 bytes big-endian) |
-| `invalidNonces` | sequence numbers and directions that must be refused before any encryption; `checkedBy` names the sides that check it (the app only ever passes its two direction constants) |
+| `invalidNonces` | sequence numbers and directions that must be refused before any encryption; `checkedBy` names the sides that check it (both) |
 | `sealed` | AES-256-GCM, 16-byte tag, no associated data: `plaintext` under `key` with `nonce` gives `sealed` (ciphertext, then tag); `envelope` is the message `{"s":…,"c":"<base64>"}` |
 | `rejected` | ciphertexts that must not open under the given key, direction and sequence: altered tag or ciphertext, another sequence or direction, truncated, too short, a byte appended, another key |
 | `frames` | the secret frame: `0x00`, a 4-byte big-endian length and `what` (ASCII), a 4-byte big-endian length and the value (UTF-8) |
