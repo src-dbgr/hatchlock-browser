@@ -1,0 +1,124 @@
+import { describe, expect, it, vi } from 'vitest';
+import { injector, isFromPopup, listen, type MessageRuntime, type Scripting, type Sender } from '../src/background/wiring';
+import type { Response } from '../src/shared/messages';
+
+const ID = 'mhcopiloajlhhfohjljlihddjfkhhnij';
+const POPUP = `chrome-extension://${ID}/popup.html`;
+
+/** A mocked runtime: `deliver` plays the browser handing a message to the background's listener. */
+function runtime() {
+  let listener: Parameters<MessageRuntime['onMessage']['addListener']>[0] | undefined;
+  const mock: MessageRuntime = {
+    id: ID,
+    getURL: (path) => `chrome-extension://${ID}/${path}`,
+    onMessage: { addListener: (l) => {
+      listener = l;
+    } },
+  };
+  const deliver = async (message: unknown, sender: Sender): Promise<{ handled: boolean; response?: Response }> => {
+    let response: Response | undefined;
+    await new Promise<void>((resolve) => {
+      const handled = listener!(message, sender, (r) => {
+        response = r;
+        resolve();
+      });
+      if (!handled) resolve();
+    });
+    return response === undefined ? { handled: false } : { handled: true, response };
+  };
+  return { mock, deliver };
+}
+
+describe('the sender gate (L6)', () => {
+  it('answers the extension\'s own popup', async () => {
+    const { mock, deliver } = runtime();
+    const handle = vi.fn(async (): Promise<Response> => ({ view: { kind: 'locked' } }));
+    listen(mock, handle);
+    expect(await deliver({ type: 'view', tabId: 1 }, { id: ID, url: POPUP })).toEqual({ handled: true,
+      response: { view: { kind: 'locked' } } });
+    expect(handle).toHaveBeenCalledWith({ type: 'view', tabId: 1 });
+  });
+
+  const refused: [string, Sender][] = [
+    ['a tab (a content script in a page)', { id: ID, url: POPUP, tab: { id: 3 } }],
+    ['another extension', { id: 'abcdefghijklmnopabcdefghijklmnop', url: POPUP }],
+    ['a sender without an id', { url: POPUP }],
+    ['another page of the extension', { id: ID, url: `chrome-extension://${ID}/other.html` }],
+    ['the popup with a query', { id: ID, url: `${POPUP}?x` }],
+    ['a web page', { id: ID, url: 'https://example.com/' }],
+    ['no url', { id: ID }],
+  ];
+  for (const [name, sender] of refused) {
+    it(`ignores ${name}`, async () => {
+      const { mock, deliver } = runtime();
+      const handle = vi.fn(async (): Promise<Response> => ({}));
+      listen(mock, handle);
+      expect(await deliver({ type: 'view', tabId: 1 }, sender)).toEqual({ handled: false });
+      expect(handle).not.toHaveBeenCalled();
+      expect(isFromPopup(sender, ID, POPUP)).toBe(false);
+    });
+  }
+
+  it('ignores a request of an unknown shape, even from the popup', async () => {
+    const { mock, deliver } = runtime();
+    const handle = vi.fn(async (): Promise<Response> => ({}));
+    listen(mock, handle);
+    expect(await deliver({ type: 'secret', ref: 'x' }, { id: ID, url: POPUP })).toEqual({ handled: false });
+    expect(handle).not.toHaveBeenCalled();
+  });
+
+  it('runs requests one at a time', async () => {
+    const { mock, deliver } = runtime();
+    const order: string[] = [];
+    listen(mock, async (request) => {
+      order.push(`start ${request.type}`);
+      await new Promise((r) => setTimeout(r, request.type === 'view' ? 20 : 0));
+      order.push(`end ${request.type}`);
+      return {};
+    });
+    await Promise.all([deliver({ type: 'view', tabId: 1 }, { id: ID, url: POPUP }),
+      deliver({ type: 'start' }, { id: ID, url: POPUP })]);
+    expect(order).toEqual(['start view', 'end view', 'start start', 'end start']);
+  });
+});
+
+describe('the injection target (L3)', () => {
+  function scripting(documentId: string | undefined): Scripting & { calls: unknown[] } {
+    const calls: unknown[] = [];
+    return {
+      calls,
+      executeScript: async (injection) => {
+        calls.push(injection.target);
+        return [{ frameId: 0, ...(documentId === undefined ? {} : { documentId }), result: injection.args === undefined
+          ? 'https://example.com' : { ok: true, username: true, password: true, code: false } }];
+      },
+    };
+  }
+
+  it('chrome: fills exactly the probed document', async () => {
+    const s = scripting('doc-9');
+    const inject = injector(s, 'chrome');
+    const probe = await inject.probe(5);
+    expect(probe).toEqual({ origin: 'https://example.com', target: { tabId: 5, frameId: 0, documentId: 'doc-9' } });
+    await inject.fill(probe!.target, 'https://example.com', 'login', false, '', '');
+    expect(s.calls).toEqual([{ tabId: 5, frameIds: [0] }, { tabId: 5, documentIds: ['doc-9'] }]);
+  });
+
+  it('chrome: a probe without a documentId is a page that cannot be filled, never frame 0', async () => {
+    const s = scripting(undefined);
+    const inject = injector(s, 'chrome');
+    expect(await inject.probe(5)).toBeNull();
+    await expect(inject.fill({ tabId: 5, frameId: 0 }, 'https://example.com', 'login', true, 'a', 'b')).rejects
+      .toThrow();
+    expect(s.calls).toEqual([{ tabId: 5, frameIds: [0] }]);
+  });
+
+  it('firefox: the tab\'s top frame', async () => {
+    const s = scripting(undefined);
+    const inject = injector(s, 'firefox');
+    const probe = await inject.probe(5);
+    expect(probe?.target).toEqual({ tabId: 5, frameId: 0, documentId: undefined });
+    await inject.fill(probe!.target, 'https://example.com', 'login', false, '', '');
+    expect(s.calls).toEqual([{ tabId: 5, frameIds: [0] }, { tabId: 5, frameIds: [0] }]);
+  });
+});
