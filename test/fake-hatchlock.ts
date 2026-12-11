@@ -333,6 +333,27 @@ class FakePort implements NativePort {
       this.emit({ instance: label, message: answer });
       return;
     }
+    // the relay's own requests: answered one by one, in order, after the delay of their time
+    const delay = app.ownDelayMs;
+    this.ownChain = this.ownChain.then(() => new Promise<void>((resolve) => {
+      if (delay === 0) {
+        resolve();
+      } else {
+        setTimeout(resolve, delay);
+      }
+    })).then(() => {
+      if (!this.closed && !app.ownSilent) this.own2(m);
+    });
+  }
+
+  private ownChain: Promise<void> = Promise.resolve();
+
+  private own2(m: Msg): void {
+    const app = this.app;
+    if (app.busy) {
+      this.emit(this.own(err('BUSY')));
+      return;
+    }
     if (!app.oldRelay && m.proto !== 2) {
       this.emit(this.own(err('PROTO_MISMATCH')));
       return;
@@ -363,7 +384,11 @@ class FakePort implements NativePort {
         this.connections.set(handle, connection);
         app.connections.push(connection);
         app.attaches++;
-        this.emit(this.own({ type: 'attached', instance: handle }));
+        this.emit(this.own({ type: 'attached', instance: app.attachAs ?? handle }));
+        if (app.attachAs !== null) {
+          this.connections.set(app.attachAs, connection);
+          app.attachAs = null;
+        }
         return;
       }
       case 'detach':
@@ -411,6 +436,14 @@ export class FakeHatchlock {
   /** The next answer of instance `from` goes out under the name of instance `to` (a misbehaving relay). */
   misrouteNext: { from: string; to: string } | null = null;
   attaches = 0;
+  /** Delay of every answer to the relay's own requests (they stay in order). */
+  ownDelayMs = 0;
+  /** The relay answers none of its own requests (but forwards instance messages). */
+  ownSilent = false;
+  /** The relay answers its own requests with BUSY. */
+  busy = false;
+  /** The next `attached` names this instance instead of the one asked for (a broken relay). */
+  attachAs: string | null = null;
   readonly detaches: string[] = [];
   /** The plaintext of the next sealed answer, whatever was asked (a misbehaving app). */
   nextPlaintext: Buffer | null = null;

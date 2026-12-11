@@ -880,6 +880,16 @@
       "name" : "detach of an instance that is not attached",
       "send" : "{\"type\":\"detach\",\"proto\":2,\"instance\":\"fedcba9876543210\"}",
       "receive" : "{\"type\":\"ok\",\"proto\":2}"
+    },
+    {
+      "name" : "an envelope without a valid address",
+      "send" : "{\"instance\":\"0123456789ABCDEF\",\"message\":{}}",
+      "receive" : "{\"instance\":null,\"message\":{\"type\":\"error\",\"error\":\"BAD_REQUEST\"}}"
+    },
+    {
+      "name" : "an envelope with a member after the message",
+      "send" : "{\"instance\":\"0123456789abcdef\",\"message\":{},\"x\":1}",
+      "receive" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"error\",\"error\":\"BAD_REQUEST\"}}"
     }
   ]
 }

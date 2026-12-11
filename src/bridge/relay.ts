@@ -4,7 +4,8 @@
  * instance, multiplexed by the instance handle. Its own requests carry `"proto":2` and are answered in order; an
  * instance message is `{"instance":"<I>","message":<m>}` in both directions, and every instance message gets exactly
  * one answer, in order, on that instance's channel. The only unsolicited message is `detached`, which ends one
- * channel. An answer without `"proto":2` (a relay of another protocol) ends the port with PROTO_MISMATCH.
+ * channel. An answer without `"proto":2` (a relay of another protocol) ends the port with PROTO_MISMATCH. A request
+ * of the relay's own that times out fails alone (TIMEOUT); one of an instance ends that instance's channel.
  */
 
 /** What the extension needs of a native port; `main.ts` adapts `runtime.connectNative`. */
@@ -58,7 +59,13 @@ interface Pending {
   timer: ReturnType<typeof setTimeout>;
   /** Runs when the answer arrives, before any later message is handled (the channel of an `attached`). */
   accept?: (message: Message) => void;
+  /** Runs instead when the answer arrives after its request timed out (it keeps its place in the order). */
+  late?: (message: Message) => void;
+  timedOut: boolean;
 }
+
+/** At most this many requests of the relay's own may wait for an answer after their timeout; one more ends the port. */
+export const MAX_LATE = 8;
 
 export function isObject(value: unknown): value is Message {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -76,19 +83,36 @@ export interface InstancePort {
   close(): void;
 }
 
-/** The answers still owed, in order, with one timeout each. */
+/**
+ * The answers still owed, in order, with one timeout each. `onTimeout` decides: end the whole channel, or (for the
+ * relay's own requests) fail that request alone while its place in the order stays, so its late answer is consumed
+ * and never taken for the answer to a later request.
+ */
 class Queue {
   private readonly pending: Pending[] = [];
 
-  constructor(private readonly timeoutMs: number, private readonly onTimeout: () => void) {
+  constructor(private readonly timeoutMs: number, private readonly onTimeout: (late: number) => void,
+    private readonly keepPlace: boolean) {
   }
 
-  add(send: () => void, accept?: (message: Message) => void): Promise<Message> {
+  add(send: () => void, accept?: (message: Message) => void, late?: (message: Message) => void): Promise<Message> {
     return new Promise<Message>((resolve, reject) => {
-      const timer = setTimeout(this.onTimeout, this.timeoutMs);
-      this.pending.push({ resolve, reject, timer, ...(accept === undefined ? {} : { accept }) });
+      const entry: Pending = {
+        resolve, reject, timedOut: false,
+        timer: setTimeout(() => this.expire(entry), this.timeoutMs),
+        ...(accept === undefined ? {} : { accept }), ...(late === undefined ? {} : { late }),
+      };
+      this.pending.push(entry);
       send();
     });
+  }
+
+  private expire(entry: Pending): void {
+    if (this.keepPlace) {
+      entry.timedOut = true;
+      entry.reject(new BridgeFailure(TIMEOUT));
+    }
+    this.onTimeout(this.pending.filter((p) => p.timedOut).length);
   }
 
   /** The answer to the oldest request; false if none was owed. */
@@ -98,6 +122,10 @@ class Queue {
       return false;
     }
     clearTimeout(next.timer);
+    if (next.timedOut) {
+      next.late?.(message);
+      return true;
+    }
     next.accept?.(message);
     next.resolve(message);
     return true;
@@ -106,7 +134,9 @@ class Queue {
   fail(code: string): void {
     for (const waiting of this.pending.splice(0)) {
       clearTimeout(waiting.timer);
-      waiting.reject(new BridgeFailure(code));
+      if (!waiting.timedOut) {
+        waiting.reject(new BridgeFailure(code));
+      }
     }
   }
 }
@@ -115,12 +145,19 @@ export class RelayPort {
   private readonly port: NativePort;
   private readonly own: Queue;
   private readonly channels = new Map<string, Channel>();
+  private readonly attaching = new Map<string, Promise<InstancePort>>();
   private closedWith: string | null = null;
   private answered = false;
   private readonly closeListeners: ((code: string) => void)[] = [];
 
   constructor(connect: ConnectNative, private readonly timeoutMs: number) {
-    this.own = new Queue(timeoutMs, () => this.end(TIMEOUT, true));
+    // a request of the relay's own that times out fails alone (a slow status must not end every session); only
+    // a relay that leaves many unanswered ends the port
+    this.own = new Queue(timeoutMs, (late) => {
+      if (late > MAX_LATE) {
+        this.end(TIMEOUT, true);
+      }
+    }, true);
     this.port = connect();
     this.port.onMessage((message) => this.receive(message));
     this.port.onDisconnect((error) => {
@@ -139,12 +176,13 @@ export class RelayPort {
   }
 
   /** One request of the relay's own (`{"type":…}`, sent with `"proto":2`); resolves with its answer. */
-  request(message: Message, accept?: (answer: Message) => void): Promise<Message> {
+  request(message: Message, accept?: (answer: Message) => void,
+    late?: (answer: Message) => void): Promise<Message> {
     if (this.closedWith !== null) {
       return Promise.reject(new BridgeFailure(this.closedWith));
     }
     const { type, ...rest } = message;
-    return this.own.add(() => this.post({ type, proto: PROTO, ...rest }), accept);
+    return this.own.add(() => this.post({ type, proto: PROTO, ...rest }), accept, late);
   }
 
   /** The open channel of one instance, if it is attached. */
@@ -152,8 +190,21 @@ export class RelayPort {
     return this.channels.get(instance);
   }
 
-  /** Attaches one instance: the relay opens a connection to it, and this port a channel for it. */
-  async attach(instance: string): Promise<InstancePort> {
+  /**
+   * Attaches one instance: the relay opens a connection to it, and this port a channel for it. Calls that overlap
+   * get the one channel of the first.
+   */
+  attach(instance: string): Promise<InstancePort> {
+    const running = this.attaching.get(instance);
+    if (running !== undefined) {
+      return running;
+    }
+    const attaching = this.attachNow(instance).finally(() => this.attaching.delete(instance));
+    this.attaching.set(instance, attaching);
+    return attaching;
+  }
+
+  private async attachNow(instance: string): Promise<InstancePort> {
     if (this.channels.has(instance)) {
       throw new BridgeFailure('ATTACHED');
     }
@@ -163,8 +214,10 @@ export class RelayPort {
       if (m.type === 'attached' && m.instance === instance && !this.channels.has(instance)) {
         made.channel = new Channel(this, instance, this.timeoutMs);
         this.channels.set(instance, made.channel);
+      } else {
+        this.detachStray(m);
       }
-    });
+    }, (m) => this.detachStray(m)); // attached after the attach timed out: nobody uses it
     throwIfError(answer);
     if (made.channel === null) {
       throw new BridgeFailure(PROTOCOL);
@@ -174,6 +227,14 @@ export class RelayPort {
 
   close(): void {
     this.end(CLOSED, true);
+  }
+
+  /** An `attached` nobody waits for (late, or for another instance than asked): the relay is told to detach it. */
+  private detachStray(m: Message): void {
+    if (m.type === 'attached' && typeof m.instance === 'string' && /^[0-9a-f]{16}$/.test(m.instance)
+      && !this.channels.has(m.instance)) {
+      this.request({ type: 'detach', instance: m.instance }).catch(() => undefined);
+    }
   }
 
   /** A channel sends one instance message. */
@@ -259,7 +320,7 @@ class Channel implements InstancePort {
   private readonly closeListeners: ((code: string) => void)[] = [];
 
   constructor(private readonly relay: RelayPort, readonly instance: string, timeoutMs: number) {
-    this.queue = new Queue(timeoutMs, () => this.end(TIMEOUT, true));
+    this.queue = new Queue(timeoutMs, () => this.end(TIMEOUT, true), false);
   }
 
   get closed(): boolean {

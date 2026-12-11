@@ -194,7 +194,7 @@ class RelayScript implements NativePort {
   closed = false;
   connects = 0;
 
-  constructor(readonly steps: { send: string; receive: string }[]) {
+  constructor(readonly steps: { send: string; receive: string; then?: string }[]) {
   }
 
   readonly connect = (): NativePort => {
@@ -213,9 +213,11 @@ class RelayScript implements NativePort {
       if (next.send !== sent) {
         this.mismatches.push(`expected ${next.send}, sent ${sent}`);
       }
-      const answer = JSON.parse(next.receive) as unknown;
-      for (const listener of this.messageListeners) {
-        listener(answer);
+      for (const text of next.then === undefined ? [next.receive] : [next.receive, next.then]) {
+        const answer = JSON.parse(text) as unknown;
+        for (const listener of this.messageListeners) {
+          listener(answer);
+        }
       }
     });
   }
@@ -260,7 +262,7 @@ describe('the vectors file', () => {
     expect(V.relay.instances.map((i) => i.instance)).toHaveLength(2);
     expect(V.relay.steps.map((s) => s.name)).toEqual(['status', 'attach A', 'pair.begin (A)', 'pair.confirm (A)',
       'hello (A)', 'attach B', 'hello (B)', 'candidates (A)', 'candidates (B)', 'secret (B)', 'detach B', 'secret (A)']);
-    expect(V.relayRefusals.length).toBeGreaterThanOrEqual(8);
+    expect(V.relayRefusals.length).toBeGreaterThanOrEqual(11);
   });
 });
 
@@ -487,13 +489,24 @@ describe('two instances over the relay\'s one port', () => {
   it.each(V.relayRefusals.map((v) => [v.name, v] as const))('the relay refuses %s', (_, v) => {
     const answer = JSON.parse(v.receive) as Record<string, unknown>;
     if ('message' in answer) {
-      // an instance message: in that instance's envelope, without proto
+      // in an envelope, without proto: of an instance this port has no channel for, or of none at all; the
+      // extension drops it, so it is never taken for the answer to a request of the relay's own
       expect(Object.keys(answer)).toEqual(['instance', 'message']);
-      expect(answer.message).toEqual({ type: 'error', error: 'NOT_ATTACHED' });
+      expect(['NOT_ATTACHED', 'BAD_REQUEST']).toContain((answer.message as { error: string }).error);
     } else {
       expect(answer.proto).toBe(2);
       expect(['error', 'ok']).toContain(answer.type);
     }
+  });
+
+  it('drops an envelope answer of no instance and keeps its own answers in order', async () => {
+    const refusal = V.relayRefusals.find((v) => v.name === 'an envelope without a valid address')!;
+    const running = '{"type":"status","proto":2,"state":"RUNNING","instances":[]}';
+    // the envelope comes first; the status answer after it is the one taken
+    const relay = new RelayScript([{ send: '{"type":"status","proto":2}', receive: refusal.receive, then: running }]);
+    const bridge = new Bridge({ connect: relay.connect, caller: R.caller, store: memoryPairingStore(), timeoutMs: 1000 });
+    expect(await bridge.status()).toEqual({ state: 'RUNNING', instances: [] });
+    expect(relay.mismatches).toEqual([]);
   });
 
   it('turns the relay\'s PROTO_MISMATCH into a clear failure', async () => {

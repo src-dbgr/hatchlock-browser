@@ -3,7 +3,7 @@ import { Bridge, parseCandidates, type Connection } from '../src/bridge/bridge';
 import { importPairingKey } from '../src/bridge/crypto';
 import { parseSecretFrame, secretFrame } from '../src/bridge/frames';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
-import { BridgeFailure } from '../src/bridge/relay';
+import { BridgeFailure, MAX_LATE } from '../src/bridge/relay';
 import type { Session } from '../src/bridge/session';
 import type { PageInfo } from '../src/shared/messages';
 import { FakeHatchlock, frame } from './fake-hatchlock';
@@ -477,6 +477,96 @@ describe('one relay for the browser profile', () => {
     await connect();
     const port = (bridge as unknown as { relay: { attach(i: string): Promise<unknown> } }).relay;
     expect(await code(port.attach(A))).toBe('ATTACHED');
+  });
+});
+
+describe('the relay\'s own requests fail alone', () => {
+  beforeEach(async () => {
+    app.addInstance(A, 'UNLOCKED', [{ title: 'A', username: 'u', password: 'p', host: 'example.com',
+      matchedHost: 'example.com', match: 'exact' }], 'A');
+    await paired();
+  });
+
+  it('a status that times out ends no session, and its late answer is never taken for the next one', async () => {
+    await connect();
+    app.ownDelayMs = 350; // longer than the extension's 200 ms here
+    expect(await code(bridge.status())).toBe('TIMEOUT');
+    expect(bridge.session(A)?.alive).toBe(true);
+    expect((await bridge.candidates(bridge.session(A)!, PAGE)).vault).toBe('A');
+    app.ownDelayMs = 0;
+    app.lock(A);
+    // the late answer said UNLOCKED; this one, in its own place, says LOCKED
+    expect(await bridge.status()).toEqual({ state: 'RUNNING', instances: [{ instance: A, state: 'LOCKED' }] });
+    expect(bridge.relayStarts).toBe(1);
+  });
+
+  it('a relay that leaves many requests unanswered ends the port', async () => {
+    await connect();
+    app.ownSilent = true;
+    for (let i = 0; i <= MAX_LATE; i++) {
+      expect(await code(bridge.status())).toBe('TIMEOUT');
+    }
+    expect(app.ports[0]!.closed).toBe(true);
+    expect(bridge.session(A)).toBeNull();
+  });
+
+  it('BUSY fails that request only', async () => {
+    await connect();
+    app.busy = true;
+    expect(await code(bridge.status())).toBe('BUSY');
+    app.busy = false;
+    expect((await bridge.status()).state).toBe('RUNNING');
+    expect(bridge.session(A)?.alive).toBe(true);
+  });
+
+  it('an attach answered after its timeout is detached again', async () => {
+    const status = await bridge.status();
+    app.ownDelayMs = 350;
+    expect((await bridge.connectAll(status))[0]?.failure).toBe('TIMEOUT');
+    app.ownDelayMs = 0;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(app.detaches).toContain(A);
+    expect(app.portOf(A)).toBeUndefined();
+    expect((await bridge.connectAll(status))[0]?.failure).toBeNull();
+  });
+
+  it('an attached for another instance than asked is detached and refused', async () => {
+    app.addInstance(B, 'UNLOCKED');
+    app.attachAs = B;
+    const status = await bridge.status();
+    const connections = await bridge.connectAll(status);
+    expect(connections.find((c) => c.instance === A)?.failure).toBe('PROTOCOL');
+    await settle();
+    expect(app.detaches).toContain(B);
+  });
+});
+
+describe('attaches that overlap', () => {
+  beforeEach(async () => {
+    app.addInstance(A, 'UNLOCKED', [{ title: 'A', username: 'u', password: 'p', host: 'example.com',
+      matchedHost: 'example.com', match: 'exact' }], 'A');
+  });
+
+  it('a view takes up the channel that Open Hatchlock attached, instead of a second attach', async () => {
+    await paired();
+    const [opened, connections] = await Promise.all([bridge.openApp(), bridge.status().then((s) => bridge.connectAll(s))]);
+    expect(opened).toBe('opened');
+    expect(connections.map((c) => c.failure)).toEqual([null]);
+    await settle();
+    expect(bridge.session(A)?.alive).toBe(true);
+    expect((await bridge.candidates(bridge.session(A)!, PAGE)).vault).toBe('A');
+  });
+
+  it('a pairing waits for a session being opened on its instance', async () => {
+    await paired();
+    const status = await bridge.status();
+    const opening = bridge.connectAll(status);
+    const pending = await bridge.pairBegin(status, 'Chrome', 'Chrome');
+    expect(pending.attemptsLeft).toBe(3);
+    await opening;
+    expect(app.attaches).toBe(2);
+    await bridge.pairConfirm('482913');
+    expect(bridge.session(A)?.alive).toBe(true);
   });
 });
 
