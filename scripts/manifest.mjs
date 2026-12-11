@@ -30,13 +30,14 @@ export function manifest(target, { version, key }) {
     128: 'icons/icon-128.png' };
   const common = {
     manifest_version: 3,
-    name: 'Hatchlock',
+    // the texts are in static/_locales (English the default, German); the browser picks its UI language
+    name: '__MSG_extName__',
     version,
-    description: 'Fills logins from the Hatchlock app on your computer into the current page, on your click. '
-      + 'No cloud, no network.',
+    description: '__MSG_extDescription__',
+    default_locale: 'en',
     icons,
     action: {
-      default_title: 'Hatchlock',
+      default_title: '__MSG_extName__',
       default_popup: 'popup.html',
       default_icon: { 16: icons[16], 32: icons[32] },
     },
@@ -48,7 +49,7 @@ export function manifest(target, { version, key }) {
     commands: {
       _execute_action: {
         suggested_key: { default: 'Alt+Shift+H' },
-        description: 'Open Hatchlock',
+        description: '__MSG_commandOpen__',
       },
     },
     content_security_policy: { extension_pages: CSP },

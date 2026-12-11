@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loginFieldOf } from '../src/page/fields';
 import { fillPage } from '../src/page/inject';
 import { BUTTON_SIZE, InlineMenu, MIN_DISPLAY_MS, SHADOW_SCAN_LIMIT, type InlineEnv } from '../src/page/inline';
+import { useMessages } from '../src/shared/i18n';
+import { getMessage } from './catalog';
 
 // ------------------------------------------------------------------ what jsdom lacks: layout, popover, hit testing
 
@@ -210,8 +212,19 @@ describe('fields', () => {
     focusPassword();
     const b = button();
     expect(b.type).toBe('button');
-    expect(b.getAttribute('aria-label')).toMatch(/Hatchlock/);
+    expect(b.getAttribute('aria-label')).toBe('Hatchlock: choose a login to fill');
+    expect(b.getAttribute('lang')).toBe('en');
     expect(b.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    // target size (WCAG 2.5.8): at least 24x24 CSS pixels
+    expect(BUTTON_SIZE).toBeGreaterThanOrEqual(24);
+  });
+
+  it('names the button in the browser\'s language, marked as such inside a page of another language', () => {
+    useMessages(getMessage('de'));
+    focusPassword();
+    const b = button();
+    expect(b.getAttribute('aria-label')).toBe('Hatchlock: Login zum Ausfüllen wählen');
+    expect(b.getAttribute('lang')).toBe('de');
   });
 
   it('styles come from the shadow root, with !important rules, and no style attribute on the host', () => {

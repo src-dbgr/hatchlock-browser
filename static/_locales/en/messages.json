@@ -1,0 +1,480 @@
+{
+  "locale": {
+    "message": "en",
+    "description": "The language code of this catalog, for the lang attribute of the pages."
+  },
+  "extName": {
+    "message": "Hatchlock",
+    "description": "The product name; not translated."
+  },
+  "extDescription": {
+    "message": "Fills logins from the Hatchlock app on your computer into the current page, on your click. No cloud, no network.",
+    "description": "Store and extension manager description; at most 132 characters."
+  },
+  "commandOpen": {
+    "message": "Open Hatchlock",
+    "description": "The keyboard command; it only opens the popup."
+  },
+  "common_cancel": {
+    "message": "Cancel"
+  },
+  "popup_settings": {
+    "message": "Settings"
+  },
+  "popup_connecting": {
+    "message": "Connecting to Hatchlock…"
+  },
+  "popup_openHatchlock": {
+    "message": "Open Hatchlock"
+  },
+  "popup_openSettings": {
+    "message": "Open settings"
+  },
+  "popup_noBackground": {
+    "message": "The extension could not reach its background. Close the popup and open it again."
+  },
+  "popup_start": {
+    "message": "Start Hatchlock"
+  },
+  "popup_connect": {
+    "message": "Connect to Hatchlock"
+  },
+  "popup_connectAgain": {
+    "message": "Connect again"
+  },
+  "popup_forget": {
+    "message": "Forget"
+  },
+  "popup_tryAgain": {
+    "message": "Try again"
+  },
+  "err_confirmInApp": {
+    "message": "Confirm this in the Hatchlock app, then click again."
+  },
+  "err_reprompt": {
+    "message": "This login is protected: confirm it with your master passphrase in the Hatchlock app, then click again."
+  },
+  "err_rateLimited": {
+    "message": "Too many requests at once. Wait a moment and try again."
+  },
+  "err_formHidden": {
+    "message": "The login form is hidden or covered on this page."
+  },
+  "err_noForm": {
+    "message": "No login form found. Click into the username field first, then open Hatchlock again."
+  },
+  "err_noCodeField": {
+    "message": "No one-time-code field found. Click into the code field first, then open Hatchlock again."
+  },
+  "err_pageChanged": {
+    "message": "The page changed. Open Hatchlock again."
+  },
+  "err_notFound": {
+    "message": "This login changed in Hatchlock. Open Hatchlock again."
+  },
+  "err_noPassword": {
+    "message": "This login has no password."
+  },
+  "err_noTotp": {
+    "message": "This login has no one-time code."
+  },
+  "err_wrongCode": {
+    "message": "Wrong code."
+  },
+  "attemptsLeftOne": {
+    "message": "1 attempt left."
+  },
+  "attemptsLeftOther": {
+    "message": "$COUNT$ attempts left.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "err_pairingFailed": {
+    "message": "Connecting failed after three wrong codes. Start again."
+  },
+  "err_noPendingPairing": {
+    "message": "The code has expired. Start again."
+  },
+  "err_pairingBusy": {
+    "message": "Another browser is connecting right now. Try again in two minutes."
+  },
+  "err_notInstalled": {
+    "message": "This Hatchlock is not an installed package. Start it yourself."
+  },
+  "err_startFailed": {
+    "message": "Hatchlock could not be started from the browser. Start it yourself (on Windows from the Start menu)."
+  },
+  "err_memoryLow": {
+    "message": "Hatchlock is low on memory. Restart Hatchlock."
+  },
+  "err_fillLoginsOff": {
+    "message": "Filling logins is turned off in the settings of this extension."
+  },
+  "err_fillCodesOff": {
+    "message": "Filling one-time codes is turned off in the settings of this extension."
+  },
+  "err_unknown": {
+    "message": "Hatchlock could not do this ($CODE$).",
+    "description": "CODE is an error code such as TIMEOUT; not translated.",
+    "placeholders": {
+      "code": {
+        "content": "$1"
+      }
+    }
+  },
+  "notice_disconnectedLocally": {
+    "message": "This browser forgot its connection. Hatchlock could not be told: remove the pairing there (Settings, Browser extension)."
+  },
+  "notice_copied": {
+    "message": "Hatchlock copied the code. It clears the clipboard after 20 seconds."
+  },
+  "notice_started": {
+    "message": "Starting Hatchlock. Unlock it in its tab, then open this popup again."
+  },
+  "notice_opened": {
+    "message": "Hatchlock opened its window in your browser."
+  },
+  "notice_disconnected": {
+    "message": "This browser is disconnected from Hatchlock."
+  },
+  "notice_forgotten": {
+    "message": "This browser forgot its connection to Hatchlock."
+  },
+  "view_noHost": {
+    "message": "Hatchlock's browser connection is not set up."
+  },
+  "view_noHostDetail": {
+    "message": "In Hatchlock, open Settings, Browser extension, Set up browsers (or run \"hatch browser setup\"), then open this popup again."
+  },
+  "view_hostFailed": {
+    "message": "The connection to Hatchlock stopped."
+  },
+  "view_hostFailedDetail": {
+    "message": "Hatchlock must be installed where only you can change it. Run Set up browsers in Hatchlock again."
+  },
+  "view_notRunning": {
+    "message": "Hatchlock is not running."
+  },
+  "view_locked": {
+    "message": "Hatchlock is locked."
+  },
+  "view_lockedDetail": {
+    "message": "Unlock it in the Hatchlock tab. This extension never asks for your master passphrase."
+  },
+  "view_unpaired": {
+    "message": "Connect this browser to Hatchlock."
+  },
+  "view_unpairedDetail": {
+    "message": "Hatchlock will show a 6-digit code. You type it here; the connection is for all vaults on this computer."
+  },
+  "view_revoked": {
+    "message": "This browser is no longer connected to Hatchlock."
+  },
+  "view_rogue": {
+    "message": "This is not your Hatchlock."
+  },
+  "view_rogueDetail": {
+    "message": "The program that answered does not hold this browser's connection. Nothing was sent to it."
+  },
+  "view_noAccess": {
+    "message": "The open vault has \"No browser access\" turned on."
+  },
+  "view_noAccessDetail": {
+    "message": "Hatchlock answers no browser requests for it. Change it in the vault's settings in Hatchlock."
+  },
+  "pairing_title": {
+    "message": "Enter the code that Hatchlock shows."
+  },
+  "pairing_checkName": {
+    "message": "Check that Hatchlock names this browser."
+  },
+  "pairing_codeLabel": {
+    "message": "Code"
+  },
+  "pairing_submit": {
+    "message": "Connect"
+  },
+  "ready_originMismatch": {
+    "message": "This page is sandboxed or has just changed. Nothing can be filled here."
+  },
+  "ready_onlyHttp": {
+    "message": "Hatchlock fills only on http and https pages."
+  },
+  "ready_http": {
+    "message": "This page is not encrypted (http). Only logins saved for http are offered."
+  },
+  "ready_lookupMoreInApp": {
+    "message": "Hatchlock asks you to allow more lookups in the app."
+  },
+  "ready_lockedOne": {
+    "message": "1 vault is locked."
+  },
+  "ready_lockedOther": {
+    "message": "$COUNT$ vaults are locked.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_noAccessOne": {
+    "message": "1 open vault has no browser access."
+  },
+  "ready_noAccessOther": {
+    "message": "$COUNT$ open vaults have no browser access.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_noLogins": {
+    "message": "No logins for $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_loginsOne": {
+    "message": "1 login for $HOST$.",
+    "description": "Announced to screen readers when the list appears.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_loginsOther": {
+    "message": "$COUNT$ logins for $HOST$.",
+    "description": "Announced to screen readers when the list appears.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookalike_weak": {
+    "message": "You saved a login for $SITE$, not for this site.",
+    "description": "A page that may be a sister site of a saved one.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookalike_title": {
+    "message": "This is not $SITE$.",
+    "description": "Warning on a page that imitates a saved site (a lookalike page). Must stay unambiguous.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookalike_detail": {
+    "message": "You saved a login for $SITE$; this page is $PAGE$. Hatchlock fills nothing here. If you want that site, type its address yourself.",
+    "description": "Lookalike page warning: both hosts must appear.",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      },
+      "site": {
+        "content": "$2"
+      }
+    }
+  },
+  "vault_otherAddresses": {
+    "message": "Other addresses of this site"
+  },
+  "vault_truncated": {
+    "message": "More logins match than fit here."
+  },
+  "entry_noTitle": {
+    "message": "(no title)"
+  },
+  "entry_from": {
+    "message": "from $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "entry_protected": {
+    "message": "Protected"
+  },
+  "confirm_fill": {
+    "message": "Fill the login of $FROM$ into $TO$?",
+    "placeholders": {
+      "from": {
+        "content": "$1"
+      },
+      "to": {
+        "content": "$2"
+      }
+    }
+  },
+  "action_fill": {
+    "message": "Fill"
+  },
+  "action_fillCode": {
+    "message": "Fill code"
+  },
+  "action_copyCode": {
+    "message": "Copy code"
+  },
+  "action_disconnect": {
+    "message": "Disconnect"
+  },
+  "action_disconnectBrowser": {
+    "message": "Disconnect this browser"
+  },
+  "disconnect_confirm": {
+    "message": "Disconnect this browser from Hatchlock? You will need a new code to connect again."
+  },
+  "guard_wait": {
+    "message": "Available in a moment: Hatchlock waits briefly after showing the list, so that a click meant for the page cannot land here.",
+    "description": "Screen reader description of a button that is still unavailable (click-timing protection)."
+  },
+  "options_title": {
+    "message": "Hatchlock settings"
+  },
+  "options_loading": {
+    "message": "Loading…"
+  },
+  "options_saved": {
+    "message": "Saved."
+  },
+  "options_saveFailed": {
+    "message": "The settings could not be saved."
+  },
+  "options_filling": {
+    "message": "Filling"
+  },
+  "options_inside": {
+    "message": "Inside the page"
+  },
+  "options_later": {
+    "message": "Coming later"
+  },
+  "options_laterNote": {
+    "message": "These features are not in this version yet. Your choice is saved now and applies when they arrive."
+  },
+  "switch_fillLogins": {
+    "message": "Fill logins"
+  },
+  "switch_fillLoginsHint": {
+    "message": "Fill writes the username and password of a login into the page when you click it in the popup."
+  },
+  "switch_fillCodes": {
+    "message": "Fill one-time codes"
+  },
+  "switch_fillCodesHint": {
+    "message": "Fill code writes the current one-time code into the page's code field. Copy code is not affected."
+  },
+  "switch_inlineMenu": {
+    "message": "Menu inside the page"
+  },
+  "switch_inlineMenuHint": {
+    "message": "A small Hatchlock button next to the login field you click into. The button never fills: it opens Hatchlock (the popup, or a small Hatchlock window), where you choose the login. Turning it on asks the browser for permission to access the websites you visit (http and https), because the button has to be added to their pages; Hatchlock reads nothing else there. Turning it off gives that permission back. It appears in pages you open or reload after turning it on."
+  },
+  "switch_copyCodeAfterFill": {
+    "message": "Copy the one-time code after filling a login"
+  },
+  "switch_copyCodeAfterFillHint": {
+    "message": "Hatchlock copies the login's code to the clipboard after the fill."
+  },
+  "switch_cards": {
+    "message": "Cards"
+  },
+  "switch_cardsHint": {
+    "message": "Offer payment cards for card forms."
+  },
+  "switch_identities": {
+    "message": "Identities"
+  },
+  "switch_identitiesHint": {
+    "message": "Offer names and addresses for address forms."
+  },
+  "inline_denied": {
+    "message": "The browser did not grant the permission to access websites, so the menu inside the page stays off."
+  },
+  "inline_removed": {
+    "message": "The menu inside the page is off: Hatchlock no longer has the permission to access websites (it was removed in the browser's extension settings). Turn the menu on to grant it again."
+  },
+  "inline_keys": {
+    "message": "From the login field, Alt+Down moves to the button and Escape hides it. The keyboard shortcut below opens Hatchlock without it."
+  },
+  "inline_buttonLabel": {
+    "message": "Hatchlock: choose a login to fill",
+    "description": "Accessible name of the button inside web pages; it opens Hatchlock and never fills."
+  },
+  "appearance_title": {
+    "message": "Appearance"
+  },
+  "theme_auto": {
+    "message": "Automatic (follows the system)"
+  },
+  "theme_dark": {
+    "message": "Dark"
+  },
+  "theme_light": {
+    "message": "Light"
+  },
+  "appearance_note": {
+    "message": "Applies to the popup and to this page."
+  },
+  "shortcut_title": {
+    "message": "Keyboard shortcut"
+  },
+  "shortcut_unknown": {
+    "message": "The browser did not report the shortcut."
+  },
+  "shortcut_none": {
+    "message": "Open Hatchlock: no shortcut set."
+  },
+  "shortcut_label": {
+    "message": "Open Hatchlock:",
+    "description": "Followed by the shortcut, such as Alt+Shift+H."
+  },
+  "shortcut_onlyOpens": {
+    "message": "The shortcut only opens the popup; it never fills anything."
+  },
+  "shortcut_howFirefox": {
+    "message": "To change it: open Add-ons and themes (about:addons), click the gear button, then Manage Extension Shortcuts."
+  },
+  "shortcut_howChrome": {
+    "message": "To change it: open chrome://extensions/shortcuts (in Edge edge://extensions/shortcuts) in the address bar and set the shortcut for Hatchlock."
+  },
+  "shortcut_change": {
+    "message": "Change shortcut"
+  },
+  "shortcut_failed": {
+    "message": "The browser did not open its shortcut settings. Follow the steps above."
+  },
+  "connection_title": {
+    "message": "Connection"
+  },
+  "connection_explain": {
+    "message": "Disconnecting deletes this browser's key and tells Hatchlock to remove the pairing. You will need a new code to connect again."
+  },
+  "connection_confirm": {
+    "message": "Disconnect this browser from Hatchlock?"
+  },
+  "options_disconnectedLocally": {
+    "message": "This browser forgot its connection. If it was connected, Hatchlock could not be told: remove the pairing there (Settings, Browser extension)."
+  },
+  "options_disconnectFailed": {
+    "message": "Disconnecting failed. Try again from the popup."
+  },
+  "options_noBackground": {
+    "message": "The extension could not reach its background. Reload this page and try again."
+  }
+}

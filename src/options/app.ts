@@ -6,6 +6,7 @@
  * with textContent.
  */
 
+import { t, type MessageKey } from '../shared/i18n';
 import type { Request, Response } from '../shared/messages';
 import { INLINE_MENU_ORIGINS, applyTheme, loadSettings, saveSettings, type PermissionsApi, type Settings,
   type SettingsArea, type Switch, type Theme } from '../shared/settings';
@@ -37,35 +38,27 @@ const OPEN_COMMAND = '_execute_action';
 
 interface SwitchText {
   readonly name: Switch;
-  readonly label: string;
-  readonly hint: string;
+  readonly label: MessageKey;
+  readonly hint: MessageKey;
 }
 
 const NOW: readonly SwitchText[] = [
-  { name: 'fillLogins', label: 'Fill logins',
-    hint: 'Fill writes the username and password of a login into the page when you click it in the popup.' },
-  { name: 'fillCodes', label: 'Fill one-time codes',
-    hint: 'Fill code writes the current one-time code into the page\'s code field. Copy code is not affected.' },
+  { name: 'fillLogins', label: 'switch_fillLogins', hint: 'switch_fillLoginsHint' },
+  { name: 'fillCodes', label: 'switch_fillCodes', hint: 'switch_fillCodesHint' },
 ];
 
-const INLINE: SwitchText = { name: 'inlineMenu', label: 'Menu inside the page',
-  hint: 'A small Hatchlock button next to the login field you click into. The button never fills: it opens '
-    + 'Hatchlock (the popup, or a small Hatchlock window), where you choose the login. Turning it on asks the '
-    + 'browser for permission to access the websites you visit (http and https), because the button has to be '
-    + 'added to their pages; Hatchlock reads nothing else there. Turning it off gives that permission back. It '
-    + 'appears in pages you open or reload after turning it on.' };
+const INLINE: SwitchText = { name: 'inlineMenu', label: 'switch_inlineMenu', hint: 'switch_inlineMenuHint' };
 
 const LATER: readonly SwitchText[] = [
-  { name: 'copyCodeAfterFill', label: 'Copy the one-time code after filling a login',
-    hint: 'Hatchlock copies the login\'s code to the clipboard after the fill.' },
-  { name: 'cards', label: 'Cards', hint: 'Offer payment cards for card forms.' },
-  { name: 'identities', label: 'Identities', hint: 'Offer names and addresses for address forms.' },
+  { name: 'copyCodeAfterFill', label: 'switch_copyCodeAfterFill', hint: 'switch_copyCodeAfterFillHint' },
+  { name: 'cards', label: 'switch_cards', hint: 'switch_cardsHint' },
+  { name: 'identities', label: 'switch_identities', hint: 'switch_identitiesHint' },
 ];
 
-const THEME_TEXT: readonly { readonly theme: Theme; readonly label: string }[] = [
-  { theme: 'auto', label: 'Automatic (follows the system)' },
-  { theme: 'dark', label: 'Dark' },
-  { theme: 'light', label: 'Light' },
+const THEME_TEXT: readonly { readonly theme: Theme; readonly label: MessageKey }[] = [
+  { theme: 'auto', label: 'theme_auto' },
+  { theme: 'dark', label: 'theme_dark' },
+  { theme: 'light', label: 'theme_light' },
 ];
 
 function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, text?: string, className?: string):
@@ -93,8 +86,25 @@ export class OptionsPage {
   private disconnectText = '';
   private busy = false;
   private saving: Promise<void> = Promise.resolve();
+  /** The id of the element to focus after the next render (a confirmation that opened or closed). */
+  private pendingFocus: string | null = null;
+  private readonly content: HTMLElement;
+  /** A persistent live region: what a change did (saved, refused, disconnected) is announced from here. */
+  private readonly live: HTMLElement;
 
   constructor(private readonly options: OptionsPageOptions) {
+    const { root, doc } = options;
+    this.content = el(doc, 'div');
+    this.live = el(doc, 'div', undefined, 'sr-only');
+    this.live.setAttribute('role', 'status');
+    root.replaceChildren(this.content, this.live);
+  }
+
+  /** Announces `text` to screen readers (it is also shown on the page). */
+  private announce(text: string): void {
+    if (text !== '') {
+      this.live.textContent = text;
+    }
   }
 
   async start(): Promise<void> {
@@ -146,6 +156,7 @@ export class OptionsPage {
         } else {
           this.status = '';
           this.render();
+          this.announce(t('inline_denied'));
         }
       });
     } else {
@@ -171,35 +182,51 @@ export class OptionsPage {
     try {
       this.settings = await saveSettings(this.options.area, { ...(this.settings ?? await loadSettings(this.options.area)),
         ...patch });
-      this.status = 'Saved.';
+      this.status = t('options_saved');
     } catch {
       this.settings = await loadSettings(this.options.area);
-      this.status = 'The settings could not be saved.';
+      this.status = t('options_saveFailed');
     }
     applyTheme(this.options.doc, this.settings.theme);
     this.render();
+    this.announce(this.status);
   }
 
   // ------------------------------------------------------------------ rendering
 
+  /**
+   * Renders the page again. The keyboard focus stays on the control that had it (found again by its id), or moves
+   * where a confirmation asks for it; it is never dropped to the document.
+   */
   render(): void {
-    const { root, doc } = this.options;
+    const { doc } = this.options;
+    const root = this.content;
+    const active = doc.activeElement;
+    const previous = active !== null && root.contains(active) && active.id !== '' ? active.id : null;
+    this.renderContent(root);
+    const wanted = this.pendingFocus ?? previous;
+    this.pendingFocus = null;
+    if (wanted !== null) {
+      doc.getElementById(wanted)?.focus();
+    }
+  }
+
+  private renderContent(root: HTMLElement): void {
+    const doc = this.options.doc;
     const settings = this.settings;
     root.replaceChildren();
-    root.append(el(doc, 'h1', 'Hatchlock settings'));
+    root.append(el(doc, 'h1', t('options_title')));
     if (settings === null) {
-      root.append(el(doc, 'p', 'Loading…', 'muted'));
+      root.append(el(doc, 'p', t('options_loading'), 'muted'));
       return;
     }
-    const status = el(doc, 'p', this.status, 'status');
-    status.setAttribute('role', 'status');
-    root.append(status);
+    // shown here; announced through the live region (announce)
+    root.append(el(doc, 'p', this.status, 'status'));
 
-    root.append(this.switches(settings, 'Filling', NOW));
+    root.append(this.switches(settings, t('options_filling'), NOW));
     root.append(this.inline(settings));
-    const later = this.switches(settings, 'Coming later', LATER);
-    later.insertBefore(el(doc, 'p', 'These features are not in this version yet. Your choice is saved now and '
-      + 'applies when they arrive.', 'muted'), later.children[1] ?? null);
+    const later = this.switches(settings, t('options_later'), LATER);
+    later.insertBefore(el(doc, 'p', t('options_laterNote'), 'muted'), later.children[1] ?? null);
     root.append(later, this.appearance(settings), this.shortcutSection(), this.connection());
   }
 
@@ -215,9 +242,9 @@ export class OptionsPage {
       input.id = id;
       input.name = s.name;
       input.checked = settings[s.name];
-      const label = el(doc, 'label', s.label);
+      const label = el(doc, 'label', t(s.label));
       label.htmlFor = id;
-      const hint = el(doc, 'span', s.hint, 'hint');
+      const hint = el(doc, 'span', t(s.hint), 'hint');
       hint.id = `${id}-hint`;
       input.setAttribute('aria-describedby', hint.id);
       input.addEventListener('change', () => {
@@ -235,7 +262,7 @@ export class OptionsPage {
 
   private inline(settings: Settings): HTMLElement {
     const doc = this.options.doc;
-    const section = this.switches(settings, 'Inside the page', [INLINE]);
+    const section = this.switches(settings, t('options_inside'), [INLINE]);
     const input = section.querySelector<HTMLInputElement>('input[type=checkbox]');
     if (input !== null) {
       // in effect only with the permission; the switch shows what is in effect
@@ -243,47 +270,44 @@ export class OptionsPage {
     }
     let text: string | null = null;
     if (this.inlineProblem === 'denied') {
-      text = 'The browser did not grant the permission to access websites, so the menu inside the page stays off.';
+      text = t('inline_denied');
     } else if (settings.inlineMenu && !this.granted) {
-      text = 'The menu inside the page is off: Hatchlock no longer has the permission to access websites (it was '
-        + 'removed in the browser\'s extension settings). Turn the menu on to grant it again.';
+      text = t('inline_removed');
     }
     if (text !== null) {
       const p = el(doc, 'p', text, 'notice');
       p.id = 'inline-problem';
-      p.setAttribute('role', 'status');
       section.append(p);
       input?.setAttribute('aria-describedby', `${input.getAttribute('aria-describedby') ?? ''} inline-problem`.trim());
     }
-    section.append(el(doc, 'p', 'From the login field, Alt+Down moves to the button and Escape hides it. The '
-      + 'keyboard shortcut below opens Hatchlock without it.', 'muted'));
+    section.append(el(doc, 'p', t('inline_keys'), 'muted'));
     return section;
   }
 
   private appearance(settings: Settings): HTMLElement {
     const doc = this.options.doc;
     const section = el(doc, 'fieldset');
-    section.append(el(doc, 'legend', 'Appearance'));
-    for (const t of THEME_TEXT) {
-      const id = `theme-${t.theme}`;
+    section.append(el(doc, 'legend', t('appearance_title')));
+    for (const option of THEME_TEXT) {
+      const id = `theme-${option.theme}`;
       const row = el(doc, 'div', undefined, 'option');
       const input = el(doc, 'input');
       input.type = 'radio';
       input.name = 'theme';
       input.id = id;
-      input.value = t.theme;
-      input.checked = settings.theme === t.theme;
+      input.value = option.theme;
+      input.checked = settings.theme === option.theme;
       input.addEventListener('change', () => {
         if (input.checked) {
-          void this.change({ theme: t.theme });
+          void this.change({ theme: option.theme });
         }
       });
-      const label = el(doc, 'label', t.label);
+      const label = el(doc, 'label', t(option.label));
       label.htmlFor = id;
       row.append(input, label);
       section.append(row);
     }
-    section.append(el(doc, 'p', 'Applies to the popup and to this page.', 'muted'));
+    section.append(el(doc, 'p', t('appearance_note'), 'muted'));
     return section;
   }
 
@@ -291,27 +315,24 @@ export class OptionsPage {
     const doc = this.options.doc;
     const section = el(doc, 'section');
     section.setAttribute('aria-labelledby', 'shortcut-title');
-    const title = el(doc, 'h2', 'Keyboard shortcut');
+    const title = el(doc, 'h2', t('shortcut_title'));
     title.id = 'shortcut-title';
     section.append(title);
     const current = el(doc, 'p');
     if (this.shortcut === undefined) {
-      current.textContent = 'The browser did not report the shortcut.';
+      current.textContent = t('shortcut_unknown');
     } else if (this.shortcut === null) {
-      current.textContent = 'Open Hatchlock: no shortcut set.';
+      current.textContent = t('shortcut_none');
     } else {
-      current.append('Open Hatchlock: ', el(doc, 'kbd', this.shortcut, 'shortcut'));
+      current.append(`${t('shortcut_label')} `, el(doc, 'kbd', this.shortcut, 'shortcut'));
     }
     section.append(current);
-    section.append(el(doc, 'p', 'The shortcut only opens the popup; it never fills anything.', 'muted'));
-    section.append(el(doc, 'p', this.options.target === 'firefox'
-      ? 'To change it: open Add-ons and themes (about:addons), click the gear button, then Manage Extension '
-        + 'Shortcuts.'
-      : 'To change it: open chrome://extensions/shortcuts (in Edge edge://extensions/shortcuts) in the address '
-        + 'bar and set the shortcut for Hatchlock.'));
+    section.append(el(doc, 'p', t('shortcut_onlyOpens'), 'muted'));
+    section.append(el(doc, 'p', this.options.target === 'firefox' ? t('shortcut_howFirefox') : t('shortcut_howChrome')));
     const open = this.options.openShortcuts;
     if (open !== null) {
-      const b = el(doc, 'button', 'Change shortcut');
+      const b = el(doc, 'button', t('shortcut_change'));
+      b.id = 'shortcut-change';
       b.type = 'button';
       b.addEventListener('click', () => {
         open().then(() => {
@@ -319,6 +340,7 @@ export class OptionsPage {
         }, () => {
           this.shortcutProblem = true;
           this.render();
+          this.announce(t('shortcut_failed'));
         });
       });
       const actions = el(doc, 'div', undefined, 'actions');
@@ -326,8 +348,7 @@ export class OptionsPage {
       section.append(actions);
     }
     if (this.shortcutProblem) {
-      section.append(el(doc, 'p', 'The browser did not open its shortcut settings. Follow the steps above.',
-        'muted'));
+      section.append(el(doc, 'p', t('shortcut_failed'), 'muted'));
     }
     return section;
   }
@@ -336,42 +357,47 @@ export class OptionsPage {
     const doc = this.options.doc;
     const section = el(doc, 'section');
     section.setAttribute('aria-labelledby', 'connection-title');
-    const title = el(doc, 'h2', 'Connection');
+    const title = el(doc, 'h2', t('connection_title'));
     title.id = 'connection-title';
     section.append(title);
-    section.append(el(doc, 'p', 'Disconnecting deletes this browser\'s key and tells Hatchlock to remove the '
-      + 'pairing. You will need a new code to connect again.', 'muted'));
+    section.append(el(doc, 'p', t('connection_explain'), 'muted'));
     const actions = el(doc, 'div', undefined, 'actions');
     if (this.confirmingDisconnect) {
-      section.append(el(doc, 'p', 'Disconnect this browser from Hatchlock?'));
-      const yes = el(doc, 'button', 'Disconnect', 'danger');
+      const question = el(doc, 'p', t('connection_confirm'));
+      question.id = 'disconnect-question';
+      section.append(question);
+      const yes = el(doc, 'button', t('action_disconnect'), 'danger');
+      yes.id = 'disconnect-yes';
+      yes.setAttribute('aria-describedby', question.id);
       yes.type = 'button';
       yes.addEventListener('click', () => {
         this.confirmingDisconnect = false;
         void this.disconnect();
       });
-      const no = el(doc, 'button', 'Cancel');
+      const no = el(doc, 'button', t('common_cancel'));
+      no.id = 'disconnect-cancel';
       no.type = 'button';
       no.addEventListener('click', () => {
         this.confirmingDisconnect = false;
+        this.pendingFocus = 'disconnect';
         this.render();
       });
       actions.append(yes, no);
     } else {
-      const b = el(doc, 'button', 'Disconnect this browser', 'danger');
+      const b = el(doc, 'button', t('action_disconnectBrowser'), 'danger');
+      b.id = 'disconnect';
       b.type = 'button';
       b.addEventListener('click', () => {
         this.confirmingDisconnect = true;
         this.disconnectText = '';
+        this.pendingFocus = 'disconnect-yes';
         this.render();
       });
       actions.append(b);
     }
     section.append(actions);
     if (this.disconnectText !== '') {
-      const p = el(doc, 'p', this.disconnectText, 'notice');
-      p.setAttribute('role', 'status');
-      section.append(p);
+      section.append(el(doc, 'p', this.disconnectText, 'notice'));
     }
     return section;
   }
@@ -384,18 +410,20 @@ export class OptionsPage {
     try {
       const outcome = (await this.options.send({ type: 'disconnect' })).outcome;
       if (outcome?.kind === 'done') {
-        this.disconnectText = 'This browser is disconnected from Hatchlock.';
+        this.disconnectText = t('notice_disconnected');
       } else if (outcome?.kind === 'disconnected-locally') {
-        this.disconnectText = 'This browser forgot its connection. If it was connected, Hatchlock could not be '
-          + 'told: remove the pairing there (Settings, Browser extension).';
+        this.disconnectText = t('options_disconnectedLocally');
       } else {
-        this.disconnectText = 'Disconnecting failed. Try again from the popup.';
+        this.disconnectText = t('options_disconnectFailed');
       }
     } catch {
-      this.disconnectText = 'The extension could not reach its background. Reload this page and try again.';
+      this.disconnectText = t('options_noBackground');
     } finally {
       this.busy = false;
     }
+    // the confirmation's buttons are gone: the focus goes back to the button that starts it
+    this.pendingFocus = 'disconnect';
     this.render();
+    this.announce(this.disconnectText);
   }
 }

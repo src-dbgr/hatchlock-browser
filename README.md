@@ -70,6 +70,17 @@ section "Browser bridge" (the protocol).
 Not yet: filling inside frames, saving logins, generating passwords, cards and identities
 (concept, section 11).
 
+**Languages:** English and German. The browser shows the extension in its own UI language when there is a
+catalog for it (`static/_locales/<language>/messages.json`, the WebExtension standard), and in English otherwise;
+the name and description in the extension manager and the stores come from the same catalogs. All texts go
+through `i18n.getMessage` (`src/shared/i18n.ts`: typed keys and named placeholders); the tests check that every
+language has the same keys and placeholders and that every key the code uses exists.
+
+**Accessibility:** the popup, the settings page and the button inside the page aim at WCAG 2.2 level AA:
+keyboard use throughout, a visible focus, names and states for assistive technology, announcements of what
+changed, contrast in both appearances, targets of at least 24 by 24 pixels. Details, and what was only tested
+outside a real browser: [docs/accessibility.md](docs/accessibility.md).
+
 ## How it talks to the app
 
 ```
@@ -147,7 +158,7 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
     shadow root where a browser does not let the content script adopt them), which beat any rule of the page. Content outside the top layer cannot paint over it.
   * On every show and before acting on a click: the field passes the field checks (connected, in the viewport,
     8x8 at least, visible, opacity 1 and no filter, clip, mask or blending up to the root, on top at its centre);
-    the button is where it was put, 22x22, `visibility: visible`, opacity 1, no transform, zoom, filter, clip, mask
+    the button is where it was put, 24x24, `visibility: visible`, opacity 1, no transform, zoom, filter, clip, mask
     or blending on it or on `html`, the topmost element at its centre and four corners, with no other top-layer
     element (popover, modal dialog, fullscreen element, open select picker) over it or painting a backdrop, and,
     in Chromium, reported visible by IntersectionObserver v2. Without it (Firefox), at show and at the click the
@@ -181,10 +192,11 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
     most once a minute), so a restarted service worker still knows an open window; an expired expectation is
     refused, but the window is never closed for it; Firefox keeps them in memory (if its background is restarted, an open window stops working and
     has to be opened again). The fill then goes into that tab, as for the toolbar popup.
-  * In the popup and in that window, *Fill*, *Fill code*, *Copy code* and *Disconnect* are disabled (and
-    ignore clicks) until the list has been shown, with the window focused, for 600 ms; the time restarts on
+  * In the popup and in that window, *Fill*, *Fill code*, *Copy code* and *Disconnect* are unavailable
+    (`aria-disabled`, so they keep the keyboard focus and a screen reader announces them as unavailable, with the
+    reason) and ignore clicks until the list has been shown, with the window focused, for 600 ms; the time restarts on
     every re-render, when the window gets the focus back, and on every pointer press or key press while the
-    buttons are still disabled (clicking on and on never gets through). A page that opens Hatchlock just before you click
+    buttons are still unavailable (clicking on and on never gets through). A page that opens Hatchlock just before you click
     cannot have that click land on *Fill*.
   * Each UI (the toolbar popup, each window) keeps its own view and candidates in the background, so a *Fill*
     always acts on the tab that UI showed.
@@ -287,10 +299,12 @@ src/background/   the background: browser APIs (main.ts), sender gate and inject
 src/page/         the probe and fill functions injected into the page; the inline menu's content script
 src/popup/        the popup
 src/options/      the settings page
-src/shared/       popup/background messages, settings, page origin, browser name, host display (punycode)
+src/shared/       popup/background messages, settings, page origin, browser name, host display (punycode), texts
 static/           popup.html, options.html, theme.css (colours, light and dark), popup.css, options.css, icons
+static/_locales/  the texts: en (the default) and de
 scripts/          build, manifests, packaging, icons
-test/             unit tests (vitest; jsdom for page and popup; a fake relay and app built on Node's crypto)
+test/             unit tests (vitest; jsdom for page and popup; a fake relay and app built on Node's crypto;
+                  axe-core for the accessibility checks)
 test/vectors/     the bridge's known-answer vectors, written by the app and identical in its repository
 ```
 

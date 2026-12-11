@@ -199,8 +199,10 @@ describe('candidates', () => {
   it('warns on a strong lookalike instead of saying "No logins", naming both hosts, with nothing to fill', async () => {
     const lookalikePage = { origin: 'https://g1thub.com', scheme: 'https' as const, host: 'g1thub.com', port: 443 };
     await open(readyView([], { page: lookalikePage, vaults: [only(strong('github.com'))] }));
-    const alert = screen.getByRole('alert');
-    expect(alert.className).toBe('lookalike');
+    const alert = document.querySelector<HTMLElement>('.lookalike')!;
+    // announced at once through the popup's alert region
+    expect(screen.getByRole('alert').textContent).toBe('This is not github.com. You saved a login for github.com; '
+      + 'this page is g1thub.com. Hatchlock fills nothing here. If you want that site, type its address yourself.');
     expect(alert.textContent).toContain('This is not github.com.');
     expect(alert.textContent).toContain('You saved a login for github.com; this page is g1thub.com.');
     expect(screen.queryByText(/No logins/)).toBeNull();
@@ -210,7 +212,9 @@ describe('candidates', () => {
 
   it('shows a weak lookalike as a calm notice, not as an alert', async () => {
     await open(readyView([], { vaults: [only(weak('amazon.de'))] }));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.querySelector('.lookalike')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('');
+    expect(screen.getByRole('status').textContent).toBe('You saved a login for amazon.de, not for this site.');
     const notice = screen.getByText('You saved a login for amazon.de, not for this site.');
     expect(notice.className).toBe('notice lookalike-weak');
     expect(screen.queryByText(/No logins/)).toBeNull();
@@ -221,7 +225,7 @@ describe('candidates', () => {
     const homograph = { origin: 'https://xn--gthub-n2e.com', scheme: 'https' as const, host: 'xn--gthub-n2e.com',
       port: 443 };
     await open(readyView([], { page: homograph, vaults: [only(strong('github.com'))] }));
-    expect(screen.getByRole('alert').textContent).toContain(
+    expect(document.querySelector('.lookalike')!.textContent).toContain(
       'this page is g\u0456thub.com (xn--gthub-n2e.com).');
     document.body.innerHTML = '';
     await open(readyView([], { vaults: [only(strong('<img src=x onerror=alert(1)>'))] }));
@@ -231,13 +235,14 @@ describe('candidates', () => {
   it('names each imitated site once across vaults, strong first, and never beside logins', async () => {
     await open(readyView([], { vaults: [only(weak('example.net'), [], A), only(weak('example.org'), [], 'b'),
       only(strong('example.org'), [], 'c')] }));
-    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+    expect([...document.querySelectorAll('.lookalike')].map((a) => a.textContent)).toEqual([
       expect.stringContaining('This is not example.org.')]);
     expect(screen.getByText('You saved a login for example.net, not for this site.')).toBeTruthy();
     expect(screen.queryByText('You saved a login for example.org, not for this site.')).toBeNull();
     document.body.innerHTML = '';
     await open(readyView([], { vaults: [only(null, [candidate()]), only(strong('example.org'), [], 'b')] }));
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(document.querySelector('.lookalike')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('');
     expect(screen.getByText('Example')).toBeTruthy();
   });
 
@@ -321,23 +326,27 @@ describe('the action guard (click timing)', () => {
   }
 
   const fill = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>('button', { name: 'Fill' });
+  /** Unavailable: aria-disabled (it keeps the focus and is announced as unavailable), described by the reason. */
+  const waiting = (b: HTMLButtonElement): boolean => {
+    const off = b.getAttribute('aria-disabled') === 'true';
+    expect((b.getAttribute('aria-describedby') ?? '').split(' ').includes('guard-hint')).toBe(off);
+    return off;
+  };
   const fills = (): Request[] => requests.filter((r) => r.type !== 'view');
 
   it('Fill, Fill code, Copy code and Disconnect are disabled and ignored for 600 ms after the list appears', async () => {
     await openGuarded(readyView([candidate({ hasTotp: true })]));
     for (const name of ['Fill', 'Fill code', 'Copy code', 'Disconnect this browser']) {
       const b = screen.getByRole<HTMLButtonElement>('button', { name });
-      expect(b.disabled, name).toBe(true);
-      // a click event reaching a disabled button anyway (dispatched) does nothing either
-      b.disabled = false;
+      expect(waiting(b), name).toBe(true);
+      // a click on the unavailable button does nothing
       fireEvent.click(b);
-      b.disabled = true;
     }
     expect(fills()).toEqual([]);
     advance(599);
-    expect(fill().disabled).toBe(true);
+    expect(waiting(fill())).toBe(true);
     advance(1);
-    expect(fill().disabled).toBe(false);
+    expect(waiting(fill())).toBe(false);
     fireEvent.click(fill());
     expect(fills()).toEqual([{ type: 'fill', instance: A, ref: 'ref-1', confirmed: false }]);
   });
@@ -345,9 +354,9 @@ describe('the action guard (click timing)', () => {
   it('without the focus nothing is armed; regaining the focus restarts the time', async () => {
     await openGuarded(readyView([candidate()]));
     advance(1000);
-    expect(fill().disabled).toBe(false);
+    expect(waiting(fill())).toBe(false);
     focus(false);
-    expect(fill().disabled).toBe(true);
+    expect(waiting(fill())).toBe(true);
     fireEvent.click(fill());
     focus(true);
     fireEvent.click(fill());
@@ -364,7 +373,7 @@ describe('the action guard (click timing)', () => {
     advance(600);
     fireEvent.click(fill());
     // the confirmation appeared: its Fill waits again
-    expect(fill().disabled).toBe(true);
+    expect(waiting(fill())).toBe(true);
     fireEvent.click(fill());
     expect(fills()).toEqual([]);
     advance(600);
@@ -379,10 +388,10 @@ describe('the action guard (click timing)', () => {
       input(); // pointerdown, keydown
       fireEvent.click(fill());
     }
-    expect(fill().disabled).toBe(true);
+    expect(waiting(fill())).toBe(true);
     expect(fills()).toEqual([]);
     advance(600);
-    expect(fill().disabled).toBe(false);
+    expect(waiting(fill())).toBe(false);
     input(); // once armed, input does not restart the time
     fireEvent.click(fill());
     expect(fills()).toHaveLength(1);

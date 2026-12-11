@@ -32,11 +32,12 @@
  * click elsewhere: the click then opens the Hatchlock popup, which shows what it would fill and where.
  */
 
+import { t, uiLanguage } from '../shared/i18n';
 import { dom, knowsSelector, shadowRootOf } from './dom';
 import { loginFieldOf } from './fields';
 
 /** The button's size in CSS pixels. */
-export const BUTTON_SIZE = 22;
+export const BUTTON_SIZE = 24;
 /** How long the button must have been in place, unchanged, before a click counts. */
 export const MIN_DISPLAY_MS = 500;
 /** At most one open request per this many milliseconds. */
@@ -55,8 +56,6 @@ export interface InlineEnv {
   /** Runs `fn` every `ms` milliseconds until the returned function is called (default: the window's timers). */
   readonly every?: ((fn: () => void, ms: number) => () => void) | undefined;
 }
-
-const LABEL = 'Hatchlock: choose a login to fill';
 
 const STYLE = `
 :host {
@@ -78,7 +77,7 @@ button {
   background: #0f6e63; color: #ffffff;
 }
 button:hover { background: #0c5a51; }
-button:focus-visible { outline: 2px solid #3fb6a5; outline-offset: 2px; }
+button:focus-visible { outline: 2px solid #0b1513; outline-offset: 0; box-shadow: 0 0 0 4px #ffffff; }
 svg { width: 14px; height: 14px; pointer-events: none; fill: currentColor; }
 `;
 
@@ -409,7 +408,9 @@ export class InlineMenu {
     this.positionSheet = this.styles(root);
     const button = dom.createElement(doc, 'button') as HTMLButtonElement;
     button.type = 'button';
-    button.setAttribute('aria-label', LABEL);
+    // the name in the browser's language (the page's own language may differ, hence lang on the button)
+    button.setAttribute('aria-label', t('inline_buttonLabel'));
+    button.setAttribute('lang', uiLanguage());
     button.title = 'Hatchlock';
     button.append(this.icon());
     button.addEventListener('pointerdown', this.onPress);
