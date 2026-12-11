@@ -24,9 +24,11 @@ section "Browser bridge" (the protocol).
     address of the same site (a `site` match) needs a second click on a confirmation that names
     both hosts. *Copy code* makes the app copy the current one-time code to the clipboard; *Fill
     code* writes it into a field marked `autocomplete="one-time-code"`.
-  * A page without logins that strongly resembles a saved site (`g1thub.com`, `github-login.example`,
-    a homograph) gets a warning that names both hosts, with the punycode of a confusable one, instead
-    of "No logins": "This is not github.com". Nothing is offered to fill there.
+  * A page without logins that resembles a saved site gets, instead of "No logins", a warning that
+    names both hosts (with the punycode of a confusable one) when the resemblance is strong (a
+    homograph, `github.com.evil.example`, `paypal.secure-login.com`): "This is not github.com"; or a
+    calm notice when it may be a sister site (`amazon.de` for `amazon.com`, `github-login.example`, one
+    edit): "You saved a login for amazon.de, not for this site." Nothing is offered to fill there.
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
 * **Settings page** (the *Settings* link in the popup, or the extension's *Options*/*Preferences* in the

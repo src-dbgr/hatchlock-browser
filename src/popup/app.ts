@@ -5,7 +5,7 @@
  */
 
 import { displayHost } from '../shared/idn';
-import type { CandidateView, Outcome, Request, Response, VaultView, View } from '../shared/messages';
+import type { CandidateView, LookalikeView, Outcome, Request, Response, VaultView, View } from '../shared/messages';
 
 export type Send = (request: Request) => Promise<Response>;
 
@@ -24,6 +24,18 @@ type NoticeAction = 'open-app' | 'settings' | null;
 interface Notice {
   readonly text: string;
   readonly action: NoticeAction;
+}
+
+/** The lookalikes of the vaults, each host once (strong if any vault says so), strong ones first. */
+export function lookalikesOf(vaults: readonly VaultView[]): LookalikeView[] {
+  const byHost = new Map<string, LookalikeView>();
+  for (const vault of vaults) {
+    const l = vault.lookalike;
+    if (l !== null && byHost.get(l.host)?.kind !== 'strong') {
+      byHost.set(l.host, l);
+    }
+  }
+  return [...byHost.values()].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'strong' ? -1 : 1));
 }
 
 export function messageOf(code: string, attemptsLeft?: number): string {
@@ -323,9 +335,9 @@ export class Popup {
       root.append(el('p', 'This page is not encrypted (http). Only logins saved for http are offered.', 'warning'));
     }
     const any = view.vaults.some((v) => v.candidates.length > 0);
-    const lookalikes = any ? [] : [...new Set(view.vaults.flatMap((v) => (v.lookalike === null ? [] : [v.lookalike])))];
-    for (const site of lookalikes) {
-      this.lookalike(root, site, page.host);
+    const lookalikes = any ? [] : lookalikesOf(view.vaults);
+    for (const lookalike of lookalikes) {
+      this.lookalike(root, lookalike, page.host);
     }
     if (view.lookupProblem !== null) {
       const box = el('div', undefined, 'notice');
@@ -354,14 +366,20 @@ export class Popup {
   }
 
   /**
-   * The warning for a page that resembles a saved site (concept 6.4): both hosts, each with its punycode when it
-   * has an A-label, so the difference is visible. Nothing to fill and no button.
+   * What the popup says on a page that resembles a saved site (concept 6.4), with both hosts and the punycode of
+   * an A-label host, so the difference is visible. A strong resemblance is a warning (an alert); a weak one, which
+   * may be a sister site, a calm notice. Nothing to fill and no button.
    */
-  private lookalike(root: HTMLElement, site: string, pageHost: string): void {
+  private lookalike(root: HTMLElement, lookalike: LookalikeView, pageHost: string): void {
+    const site = displayHost(lookalike.host);
+    if (lookalike.kind === 'weak') {
+      root.append(el('p', `You saved a login for ${site}, not for this site.`, 'notice lookalike-weak'));
+      return;
+    }
     const box = el('div', undefined, 'lookalike');
     box.setAttribute('role', 'alert');
-    box.append(el('p', `This is not ${displayHost(site)}.`, 'lookalike-title'));
-    box.append(el('p', `You saved a login for ${displayHost(site)}; this page is ${displayHost(pageHost)}. `
+    box.append(el('p', `This is not ${site}.`, 'lookalike-title'));
+    box.append(el('p', `You saved a login for ${site}; this page is ${displayHost(pageHost)}. `
       + 'Hatchlock fills nothing here. If you want that site, type its address yourself.'));
     root.append(box);
   }

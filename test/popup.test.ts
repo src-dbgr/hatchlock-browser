@@ -2,7 +2,7 @@
 import { fireEvent, screen, waitFor } from '@testing-library/dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Popup } from '../src/popup/app';
-import type { CandidateView, Request, Response, View } from '../src/shared/messages';
+import type { CandidateView, LookalikeView, Request, Response, View } from '../src/shared/messages';
 
 const A = '0123456789abcdef';
 const page = { origin: 'https://example.com', scheme: 'https' as const, host: 'example.com', port: 443 };
@@ -188,11 +188,16 @@ describe('candidates', () => {
     expect(screen.getByText('No logins for example.com.')).toBeTruthy();
   });
 
-  it('warns on a lookalike instead of saying "No logins", naming both hosts, with nothing to fill', async () => {
+  const strong = (host: string): LookalikeView => ({ host, kind: 'strong' });
+  const weak = (host: string): LookalikeView => ({ host, kind: 'weak' });
+  const only = (lookalike: LookalikeView | null, candidates: CandidateView[] = [], instance = A) => ({
+    instance, vault: instance, candidates, truncated: false, lookalike });
+
+  it('warns on a strong lookalike instead of saying "No logins", naming both hosts, with nothing to fill', async () => {
     const lookalikePage = { origin: 'https://g1thub.com', scheme: 'https' as const, host: 'g1thub.com', port: 443 };
-    await open(readyView([], { page: lookalikePage, vaults: [{ instance: A, vault: 'Personal', candidates: [],
-      truncated: false, lookalike: 'github.com' }] }));
+    await open(readyView([], { page: lookalikePage, vaults: [only(strong('github.com'))] }));
     const alert = screen.getByRole('alert');
+    expect(alert.className).toBe('lookalike');
     expect(alert.textContent).toContain('This is not github.com.');
     expect(alert.textContent).toContain('You saved a login for github.com; this page is g1thub.com.');
     expect(screen.queryByText(/No logins/)).toBeNull();
@@ -200,27 +205,35 @@ describe('candidates', () => {
     expect(alert.querySelector('button, a, input')).toBeNull();
   });
 
+  it('shows a weak lookalike as a calm notice, not as an alert', async () => {
+    await open(readyView([], { vaults: [only(weak('amazon.de'))] }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    const notice = screen.getByText('You saved a login for amazon.de, not for this site.');
+    expect(notice.className).toBe('notice lookalike-weak');
+    expect(screen.queryByText(/No logins/)).toBeNull();
+    expect(screen.queryByText(/This is not/)).toBeNull();
+  });
+
   it('shows the punycode of a confusable host in the warning, and markup as text', async () => {
     const homograph = { origin: 'https://xn--gthub-n2e.com', scheme: 'https' as const, host: 'xn--gthub-n2e.com',
       port: 443 };
-    await open(readyView([], { page: homograph, vaults: [{ instance: A, vault: 'Personal', candidates: [],
-      truncated: false, lookalike: 'github.com' }] }));
+    await open(readyView([], { page: homograph, vaults: [only(strong('github.com'))] }));
     expect(screen.getByRole('alert').textContent).toContain(
       'this page is g\u0456thub.com (xn--gthub-n2e.com).');
     document.body.innerHTML = '';
-    await open(readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
-      lookalike: '<img src=x onerror=alert(1)>' }] }));
+    await open(readyView([], { vaults: [only(strong('<img src=x onerror=alert(1)>'))] }));
     expect(document.querySelector('img')).toBeNull();
   });
 
-  it('names each imitated site once across vaults, and never beside logins', async () => {
-    const vault = (instance: string, lookalike: string | null, candidates: CandidateView[] = []) => ({
-      instance, vault: instance, candidates, truncated: false, lookalike });
-    await open(readyView([], { vaults: [vault(A, 'example.org'), vault('b', 'example.org'), vault('c', 'example.net')] }));
-    expect(screen.getAllByRole('alert').map((a) => a.querySelector('.lookalike-title')?.textContent)).toEqual([
-      'This is not example.org.', 'This is not example.net.']);
+  it('names each imitated site once across vaults, strong first, and never beside logins', async () => {
+    await open(readyView([], { vaults: [only(weak('example.net'), [], A), only(weak('example.org'), [], 'b'),
+      only(strong('example.org'), [], 'c')] }));
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      expect.stringContaining('This is not example.org.')]);
+    expect(screen.getByText('You saved a login for example.net, not for this site.')).toBeTruthy();
+    expect(screen.queryByText('You saved a login for example.org, not for this site.')).toBeNull();
     document.body.innerHTML = '';
-    await open(readyView([], { vaults: [vault(A, null, [candidate()]), vault('b', 'example.org')] }));
+    await open(readyView([], { vaults: [only(null, [candidate()]), only(strong('example.org'), [], 'b')] }));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('Example')).toBeTruthy();
   });

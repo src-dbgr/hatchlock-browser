@@ -139,12 +139,13 @@ describe('view', () => {
 
   it('passes the app\'s lookalike of a page without logins on to the popup', async () => {
     withLogins();
-    app.instances.get(A)!.lookalikes = { 'examp1e.com': 'example.com' };
+    app.instances.get(A)!.lookalikes = { 'examp1e.com': { host: 'example.com', kind: 'strong' } };
     await pair();
     tab = { active: true, url: 'https://examp1e.com/login' };
     injector.origin = 'https://examp1e.com';
     const v = await view();
-    expect(v).toMatchObject({ kind: 'ready', vaults: [{ candidates: [], lookalike: 'example.com' }] });
+    expect(v).toMatchObject({ kind: 'ready', vaults: [{ candidates: [],
+      lookalike: { host: 'example.com', kind: 'strong' } }] });
     tab = { active: true, url: 'https://example.com/login' };
     injector.origin = 'https://example.com';
     expect(await view()).toMatchObject({ kind: 'ready', vaults: [{ lookalike: null }] });

@@ -31,10 +31,16 @@ export interface VaultView {
   readonly candidates: readonly CandidateView[];
   readonly truncated: boolean;
   /**
-   * Only without candidates: the registrable domain (ASCII) of a saved login that the page strongly resembles
-   * without being it (concept 6.4). A warning, never something to fill.
+   * Only without candidates: the registrable domain (ASCII) of a saved login that the page resembles without
+   * being it, and how strongly (concept 6.4). A warning or a notice, never something to fill.
    */
-  readonly lookalike: string | null;
+  readonly lookalike: LookalikeView | null;
+}
+
+export interface LookalikeView {
+  readonly host: string;
+  /** strong: a phishing warning; weak: may be a sister site (another suffix, a hyphen part, one edit). */
+  readonly kind: 'strong' | 'weak';
 }
 
 /** Why the page gets no candidates. */
