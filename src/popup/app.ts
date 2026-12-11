@@ -16,6 +16,16 @@ const RELOAD = new Set(['SESSION_ENDED', 'NO_SESSION', 'LOCKED', 'OTHER_VAULT', 
 /** Codes whose message offers *Open Hatchlock*. */
 const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT']);
 
+/** Codes whose message offers *Open settings*: a switch of the options page refused the click. */
+const OPEN_SETTINGS = new Set(['FILL_LOGINS_OFF', 'FILL_CODES_OFF']);
+
+type NoticeAction = 'open-app' | 'settings' | null;
+
+interface Notice {
+  readonly text: string;
+  readonly action: NoticeAction;
+}
+
 export function messageOf(code: string, attemptsLeft?: number): string {
   switch (code) {
     case 'CONFIRM_IN_APP':
@@ -54,6 +64,10 @@ export function messageOf(code: string, attemptsLeft?: number): string {
       return 'Hatchlock could not be started from the browser. Start it yourself (on Windows from the Start menu).';
     case 'MEMORY_LOW':
       return 'Hatchlock is low on memory. Restart Hatchlock.';
+    case 'FILL_LOGINS_OFF':
+      return 'Filling logins is turned off in the settings of this extension.';
+    case 'FILL_CODES_OFF':
+      return 'Filling one-time codes is turned off in the settings of this extension.';
     default:
       return `Hatchlock could not do this (${code}).`;
   }
@@ -83,11 +97,13 @@ export interface PopupOptions {
   readonly tabId: number;
   /** Closes the popup (after a fill). */
   readonly close: () => void;
+  /** Opens the options page. */
+  readonly openSettings: () => void;
 }
 
 export class Popup {
   private view: View | null = null;
-  private notice: { text: string; openApp: boolean } | null = null;
+  private notice: Notice | null = null;
   private confirming: CandidateView | null = null;
   private confirmingDisconnect = false;
   private busy = false;
@@ -114,7 +130,7 @@ export class Popup {
       return await this.options.send(request);
     } catch {
       this.notice = { text: 'The extension could not reach its background. Close the popup and open it again.',
-        openApp: false };
+        action: null };
       return null;
     } finally {
       this.busy = false;
@@ -152,23 +168,23 @@ export class Popup {
     this.render();
   }
 
-  private noticeOf(outcome: Outcome): { text: string; openApp: boolean } | null {
+  private noticeOf(outcome: Outcome): Notice | null {
     switch (outcome.kind) {
       case 'disconnected-locally':
         return { text: 'This browser forgot its connection. Hatchlock could not be told: remove the pairing there '
-          + '(Settings, Browser extension).', openApp: false };
+          + '(Settings, Browser extension).', action: null };
       case 'done':
         switch (outcome.what) {
           case 'copied':
-            return { text: 'Hatchlock copied the code. It clears the clipboard after 20 seconds.', openApp: false };
+            return { text: 'Hatchlock copied the code. It clears the clipboard after 20 seconds.', action: null };
           case 'started':
-            return { text: 'Starting Hatchlock. Unlock it in its tab, then open this popup again.', openApp: false };
+            return { text: 'Starting Hatchlock. Unlock it in its tab, then open this popup again.', action: null };
           case 'opened':
-            return { text: 'Hatchlock opened its window in your browser.', openApp: false };
+            return { text: 'Hatchlock opened its window in your browser.', action: null };
           case 'disconnected':
-            return { text: 'This browser is disconnected from Hatchlock.', openApp: false };
+            return { text: 'This browser is disconnected from Hatchlock.', action: null };
           case 'forgotten':
-            return { text: 'This browser forgot its connection to Hatchlock.', openApp: false };
+            return { text: 'This browser forgot its connection to Hatchlock.', action: null };
           default:
             return null;
         }
@@ -176,7 +192,8 @@ export class Popup {
         if (outcome.code === 'RUNNING') {
           return null;
         }
-        return { text: messageOf(outcome.code, outcome.attemptsLeft), openApp: OPEN_APP.has(outcome.code) };
+        return { text: messageOf(outcome.code, outcome.attemptsLeft),
+          action: OPEN_APP.has(outcome.code) ? 'open-app' : OPEN_SETTINGS.has(outcome.code) ? 'settings' : null };
     }
   }
 
@@ -185,7 +202,9 @@ export class Popup {
   render(): void {
     const root = this.options.root;
     root.replaceChildren();
-    root.append(el('h1', 'Hatchlock'));
+    const header = el('header');
+    header.append(el('h1', 'Hatchlock'), button('Settings', () => this.options.openSettings(), 'link'));
+    root.append(header);
     const view = this.view;
     if (view === null) {
       root.append(el('p', 'Connecting to Hatchlock…', 'muted'));
@@ -195,8 +214,10 @@ export class Popup {
       const box = el('div', undefined, 'notice');
       box.setAttribute('role', 'status');
       box.append(el('p', this.notice.text));
-      if (this.notice.openApp) {
+      if (this.notice.action === 'open-app') {
         box.append(button('Open Hatchlock', () => void this.run({ type: 'open-app' })));
+      } else if (this.notice.action === 'settings') {
+        box.append(button('Open settings', () => this.options.openSettings()));
       }
       root.append(box);
     }

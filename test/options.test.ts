@@ -1,0 +1,189 @@
+// @vitest-environment jsdom
+import { fireEvent, screen, waitFor, within } from '@testing-library/dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { OptionsPage, type Command, type OptionsPageOptions } from '../src/options/app';
+import type { Request, Response } from '../src/shared/messages';
+import { DEFAULT_SETTINGS, SETTINGS_KEY, type SettingsArea } from '../src/shared/settings';
+
+let items: Record<string, unknown>;
+let failWrites: boolean;
+let requests: Request[];
+let answer: (request: Request) => Response;
+let commands: Command[];
+
+const area: SettingsArea = {
+  get: async (key) => (key in items ? { [key]: items[key] } : {}),
+  set: async (next) => {
+    if (failWrites) throw new Error('quota');
+    Object.assign(items, structuredClone(next));
+  },
+};
+
+async function open(over: Partial<OptionsPageOptions> = {}): Promise<void> {
+  document.documentElement.removeAttribute('data-theme');
+  document.body.innerHTML = '<main id="app"></main>';
+  const page = new OptionsPage({ root: document.getElementById('app')!, doc: document, area,
+    send: async (request) => {
+      requests.push(request);
+      return answer(request);
+    },
+    commands: async () => commands, target: 'chrome', openShortcuts: null, ...over });
+  await page.start();
+}
+
+function checked(label: string): boolean {
+  return screen.getByLabelText<HTMLInputElement>(label).checked;
+}
+
+function stored(): unknown {
+  return items[SETTINGS_KEY];
+}
+
+beforeEach(() => {
+  items = {};
+  failWrites = false;
+  requests = [];
+  answer = () => ({});
+  commands = [{ name: '_execute_action', shortcut: 'Alt+Shift+H' }];
+});
+
+describe('switches', () => {
+  it('shows the defaults when nothing is stored', async () => {
+    await open();
+    expect(checked('Fill logins')).toBe(true);
+    expect(checked('Fill one-time codes')).toBe(true);
+    expect(checked('Menu inside the page')).toBe(true);
+    expect(checked('Copy the one-time code after filling a login'))
+      .toBe(false);
+    expect(checked('Cards')).toBe(true);
+    expect(checked('Identities')).toBe(true);
+    expect(checked('Automatic (follows the system)')).toBe(true);
+    expect(screen.getByText(/not in this version yet/)).toBeTruthy();
+  });
+
+  it('shows what is stored, and the defaults for malformed values', async () => {
+    items[SETTINGS_KEY] = { version: 1, fillLogins: false, fillCodes: 'no', theme: 'sepia' };
+    await open();
+    expect(checked('Fill logins')).toBe(false);
+    expect(checked('Fill one-time codes')).toBe(true);
+    expect(checked('Automatic (follows the system)')).toBe(true);
+  });
+
+  it('saves each change as the whole validated object', async () => {
+    await open();
+    fireEvent.click(screen.getByLabelText('Fill logins'));
+    await screen.findByText('Saved.');
+    expect(stored()).toEqual({ ...DEFAULT_SETTINGS, fillLogins: false });
+    fireEvent.click(screen.getByLabelText('Copy the one-time code after filling a login'));
+    fireEvent.click(screen.getByLabelText('Cards'));
+    await waitFor(() => expect(stored()).toEqual({ ...DEFAULT_SETTINGS, fillLogins: false, copyCodeAfterFill: true,
+      cards: false }));
+    expect(Object.keys(items)).toEqual([SETTINGS_KEY]);
+  });
+
+  it('says when saving fails and shows what is stored', async () => {
+    await open();
+    failWrites = true;
+    fireEvent.click(screen.getByLabelText('Fill one-time codes'));
+    await screen.findByText('The settings could not be saved.');
+    expect(checked('Fill one-time codes')).toBe(true);
+    expect(stored()).toBeUndefined();
+  });
+
+  it('describes every switch for assistive technology', async () => {
+    await open();
+    for (const input of document.querySelectorAll<HTMLInputElement>('input[type=checkbox]')) {
+      const hint = document.getElementById(input.getAttribute('aria-describedby')!);
+      expect(hint?.textContent).not.toBe('');
+    }
+  });
+});
+
+describe('appearance', () => {
+  it('applies the stored theme on load', async () => {
+    items[SETTINGS_KEY] = { version: 1, theme: 'dark' };
+    await open();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(checked('Dark')).toBe(true);
+  });
+
+  it('switches between dark, light and automatic, and saves the choice', async () => {
+    await open();
+    expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
+    fireEvent.click(screen.getByLabelText('Light'));
+    await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('light'));
+    expect(stored()).toEqual({ ...DEFAULT_SETTINGS, theme: 'light' });
+    fireEvent.click(screen.getByLabelText('Dark'));
+    await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('dark'));
+    fireEvent.click(screen.getByLabelText('Automatic (follows the system)'));
+    await waitFor(() => expect(document.documentElement.hasAttribute('data-theme')).toBe(false));
+    expect(stored()).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('keyboard shortcut', () => {
+  it('shows the current shortcut and how to change it in Chrome', async () => {
+    await open();
+    const section = screen.getByRole('region', { name: 'Keyboard shortcut' });
+    expect(within(section).getByText('Alt+Shift+H').tagName).toBe('KBD');
+    expect(within(section).getByText(/chrome:\/\/extensions\/shortcuts/)).toBeTruthy();
+    expect(within(section).queryByRole('button')).toBeNull();
+  });
+
+  it('says when no shortcut is set, and explains the way in Firefox', async () => {
+    commands = [{ name: '_execute_action', shortcut: '' }];
+    await open({ target: 'firefox' });
+    expect(screen.getByText('Open Hatchlock: no shortcut set.')).toBeTruthy();
+    expect(screen.getByText(/Manage Extension Shortcuts/)).toBeTruthy();
+  });
+
+  it('opens the browser\'s shortcut settings where it can, and explains when the browser refuses', async () => {
+    const openShortcuts = vi.fn(() => Promise.reject(new Error('forbidden')));
+    await open({ openShortcuts });
+    fireEvent.click(screen.getByRole('button', { name: 'Change shortcut' }));
+    expect(openShortcuts).toHaveBeenCalledTimes(1);
+    await screen.findByText(/did not open its shortcut settings/);
+  });
+
+  it('survives a browser that does not report its commands', async () => {
+    await open({ commands: () => Promise.reject(new Error('x')) });
+    expect(screen.getByText('The browser did not report the shortcut.')).toBeTruthy();
+  });
+});
+
+describe('disconnect', () => {
+  it('asks first, then sends only disconnect to the background', async () => {
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect this browser' }));
+    expect(requests).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(requests).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect this browser' }));
+    answer = () => ({ outcome: { kind: 'done', what: 'disconnected' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    await screen.findByText('This browser is disconnected from Hatchlock.');
+    expect(requests).toEqual([{ type: 'disconnect' }]);
+  });
+
+  it('says when the app could not be told', async () => {
+    await open();
+    answer = () => ({ outcome: { kind: 'disconnected-locally' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect this browser' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    await screen.findByText(/Hatchlock could not be told/);
+  });
+
+  it('says when the background cannot be reached', async () => {
+    await open({ send: () => Promise.reject(new Error('x')) });
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect this browser' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    await screen.findByText(/could not reach its background/);
+  });
+});
+
+it('writes no markup from anything it shows', async () => {
+  commands = [{ name: '_execute_action', shortcut: '<img src=x onerror=alert(1)>' }];
+  await open();
+  expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeTruthy();
+  expect(document.querySelector('img')).toBeNull();
+});

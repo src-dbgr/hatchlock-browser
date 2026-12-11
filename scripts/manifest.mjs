@@ -36,6 +36,8 @@ export function manifest(target, { version, key }) {
       default_icon: { 16: icons[16], 32: icons[32] },
     },
     permissions: [...PERMISSIONS],
+    // the settings page (switches, appearance, shortcut, disconnect); a tab of its own in both browsers
+    options_ui: { page: 'options.html', open_in_tab: true },
     // the command only opens the popup; no command fills (concept 7.2)
     commands: {
       _execute_action: {

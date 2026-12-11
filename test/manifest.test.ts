@@ -29,6 +29,15 @@ describe('manifests', () => {
     });
   }
 
+  for (const target of ['chrome', 'firefox'] as const) {
+    it(`${target}: the options page opens in a tab and adds no permission`, () => {
+      const m = manifest(target, { version: '1.2.3' });
+      expect(m.options_ui).toEqual({ page: 'options.html', open_in_tab: true });
+      expect(m).not.toHaveProperty('options_page');
+      expect(m.permissions).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
+    });
+  }
+
   it('chrome: a service worker; the development key gives the documented id', () => {
     const key = devKey(root);
     const m = manifest('chrome', { version: '1.0.0', key });

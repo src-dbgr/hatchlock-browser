@@ -1,0 +1,113 @@
+/**
+ * The extension's settings: one typed, versioned object in `storage.local` (never `storage.sync`, so settings stay
+ * with this browser profile like the pairing). It holds switches and the appearance only, never a secret, a
+ * candidate or a URL. Whatever is read is validated: an unknown version, a value of the wrong type or an unknown
+ * choice falls back to the default, and unknown keys are dropped.
+ */
+
+export type Theme = 'auto' | 'dark' | 'light';
+
+export interface Settings {
+  readonly version: 1;
+  /** *Fill* writes username and password into the page. Off: the background refuses (FILL_LOGINS_OFF). */
+  readonly fillLogins: boolean;
+  /** *Fill code* writes the one-time code into the page. Off: the background refuses (FILL_CODES_OFF). */
+  readonly fillCodes: boolean;
+  /** Stored for the inline menu inside the page; takes effect when that feature lands. */
+  readonly inlineMenu: boolean;
+  /** Stored for copying the one-time code after a login was filled; takes effect when that feature lands. */
+  readonly copyCodeAfterFill: boolean;
+  /** Stored for filling cards; takes effect when that feature lands. */
+  readonly cards: boolean;
+  /** Stored for filling identities; takes effect when that feature lands. */
+  readonly identities: boolean;
+  /** `auto` follows the system's `prefers-color-scheme`. */
+  readonly theme: Theme;
+}
+
+export const SETTINGS_VERSION = 1;
+
+/** The key in `storage.local`. */
+export const SETTINGS_KEY = 'settings';
+
+export const DEFAULT_SETTINGS: Settings = Object.freeze({
+  version: 1,
+  fillLogins: true,
+  fillCodes: true,
+  inlineMenu: true,
+  copyCodeAfterFill: false,
+  cards: true,
+  identities: true,
+  theme: 'auto',
+});
+
+export type Switch = Exclude<keyof Settings, 'version' | 'theme'>;
+
+export const SWITCHES: readonly Switch[] = ['fillLogins', 'fillCodes', 'inlineMenu', 'copyCodeAfterFill', 'cards',
+  'identities'];
+
+export const THEMES: readonly Theme[] = ['auto', 'dark', 'light'];
+
+function isTheme(value: unknown): value is Theme {
+  return typeof value === 'string' && (THEMES as readonly string[]).includes(value);
+}
+
+/** The settings in a stored value; the defaults for anything missing, malformed or of another version. */
+export function parseSettings(value: unknown): Settings {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return DEFAULT_SETTINGS;
+  }
+  // own properties only: nothing inherited counts
+  const own = (name: string): unknown => (Object.hasOwn(value, name) ? (value as Record<string, unknown>)[name]
+    : undefined);
+  if (own('version') !== SETTINGS_VERSION) {
+    return DEFAULT_SETTINGS;
+  }
+  const bool = (name: Switch): boolean => {
+    const b = own(name);
+    return typeof b === 'boolean' ? b : DEFAULT_SETTINGS[name];
+  };
+  const theme = own('theme');
+  return {
+    version: 1,
+    fillLogins: bool('fillLogins'),
+    fillCodes: bool('fillCodes'),
+    inlineMenu: bool('inlineMenu'),
+    copyCodeAfterFill: bool('copyCodeAfterFill'),
+    cards: bool('cards'),
+    identities: bool('identities'),
+    theme: isTheme(theme) ? theme : DEFAULT_SETTINGS.theme,
+  };
+}
+
+/** The part of `storage.local` the settings use. */
+export interface SettingsArea {
+  get(key: string): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+}
+
+/** Reads the settings; the defaults if reading fails. */
+export async function loadSettings(area: SettingsArea): Promise<Settings> {
+  try {
+    const items = await area.get(SETTINGS_KEY);
+    return parseSettings(items[SETTINGS_KEY]);
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+/** Writes the settings, validated again, so only the known keys and values are ever stored. */
+export async function saveSettings(area: SettingsArea, settings: Settings): Promise<Settings> {
+  const clean = parseSettings(settings);
+  await area.set({ [SETTINGS_KEY]: clean });
+  return clean;
+}
+
+/** Applies the appearance to a document: `data-theme` on the root element, absent for `auto`. */
+export function applyTheme(doc: Document, theme: Theme): void {
+  if (theme === 'auto') {
+    doc.documentElement.removeAttribute('data-theme');
+  } else {
+    doc.documentElement.setAttribute('data-theme', theme);
+  }
+}
