@@ -121,7 +121,12 @@ export class Controller {
 
   // ------------------------------------------------------------------ the popup's view
 
-  async view(tabId: number): Promise<View> {
+  /**
+   * The view of one tab. A session can end without the extension knowing it (the app removed the pairing, locked or
+   * restarted): the lookup then fails with the app's clear answer and the session is closed. Then the view is built
+   * once more, so the popup shows what changed (revoked, locked …) instead of the failed lookup.
+   */
+  async view(tabId: number, retried = false): Promise<View> {
     this.current = null;
     let status;
     try {
@@ -170,6 +175,9 @@ export class Controller {
       } catch (e) {
         lookupProblem ??= codeOf(e);
       }
+    }
+    if (!retried && open.some(({ session }) => !session.alive)) {
+      return this.view(tabId, true);
     }
     const candidates = new Map<string, CandidateView>();
     for (const vault of vaults) {

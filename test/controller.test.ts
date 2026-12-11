@@ -88,6 +88,38 @@ describe('view', () => {
     expect(await view()).toEqual({ kind: 'revoked' });
   });
 
+  it('shows revoked, not the failed lookup, when the app removed the pairing during a session', async () => {
+    withLogins();
+    await pair();
+    expect((await view()).kind).toBe('ready');
+    app.pairings.clear();
+    app.dropSessions(); // the app forgets the session: NO_SESSION
+    expect(await view()).toEqual({ kind: 'revoked' });
+    await pair();
+    expect((await view()).kind).toBe('ready');
+    app.pairings.clear(); // the app still knows the session: UNPAIRED at the next request
+    expect(await view()).toEqual({ kind: 'revoked' });
+  });
+
+  it('shows locked when the vault locked during a session', async () => {
+    withLogins();
+    await pair();
+    expect((await view()).kind).toBe('ready');
+    app.lock(A);
+    expect(await view()).toEqual({ kind: 'locked' });
+  });
+
+  it('reconnects once and lists the logins when the app forgot a session (restart of the session)', async () => {
+    withLogins();
+    await pair();
+    expect((await view()).kind).toBe('ready');
+    app.dropSessions();
+    const before = app.sessionsOpened;
+    const v = await view();
+    expect(app.sessionsOpened - before).toBe(1);
+    expect(v).toMatchObject({ kind: 'ready' });
+  });
+
   it('sends only the origin of the tab\'s URL, checked against the probe', async () => {
     withLogins();
     await pair();
