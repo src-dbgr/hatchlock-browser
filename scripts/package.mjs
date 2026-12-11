@@ -9,6 +9,13 @@ import { crc32, deflateRawSync } from 'node:zlib';
 const root = new URL('../', import.meta.url).pathname;
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 
+// the store zips are built from the working tree and the source zip from HEAD: they match only for a clean tree
+const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' });
+if (dirty.trim() !== '') {
+  console.error(`refusing to package: the working tree differs from HEAD\n${dirty}`);
+  process.exit(1);
+}
+
 execFileSync(process.execPath, [join(root, 'scripts/build.mjs'), '--store'], { stdio: 'inherit' });
 
 function files(dir) {
