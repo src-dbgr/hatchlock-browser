@@ -202,6 +202,7 @@ src/shared/       popup/background messages, settings, page origin, browser name
 static/           popup.html, options.html, theme.css (colours, light and dark), popup.css, options.css, icons
 scripts/          build, manifests, packaging, icons
 test/             unit tests (vitest; jsdom for page and popup; a fake relay and app built on Node's crypto)
+test/vectors/     the bridge's known-answer vectors, written by the app and identical in its repository
 ```
 
 ## License
