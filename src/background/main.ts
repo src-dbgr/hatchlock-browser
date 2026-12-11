@@ -1,7 +1,8 @@
 /**
  * The background (service worker in Chrome, event page in Firefox): wires the browser's APIs to the bridge and the
- * controller. It answers only the extension's own popup: no `externally_connectable`, no message from a tab (there
- * is no content script), no `postMessage` listener (concept 7.1). It logs nothing.
+ * controller. It answers only the extension's own popup and the options page's *Disconnect*: no
+ * `externally_connectable`, no message from a web page or a content script (there is none), no `postMessage`
+ * listener (concept 7.1). It logs nothing.
  */
 
 import { Bridge } from '../bridge/bridge';
@@ -9,6 +10,7 @@ import { browserPairingStore } from '../bridge/pairing-store';
 import type { NativePort } from '../bridge/relay';
 import { NATIVE_HOST, TARGET, extensionApi } from '../shared/env';
 import { browserName, callerOf } from '../shared/origin';
+import { loadSettings } from '../shared/settings';
 import { Controller } from './controller';
 import { injector, listen, type Scripting } from './wiring';
 
@@ -40,7 +42,7 @@ const bridge = new Bridge({
 });
 const controller = new Controller(bridge, { get: (tabId) => api.tabs.get(tabId) },
   injector(api.scripting as unknown as Scripting, TARGET),
-  browserName(TARGET, brands, brave));
+  browserName(TARGET, brands, brave), () => loadSettings(api.storage.local));
 
 let idle: ReturnType<typeof setTimeout> | undefined;
 

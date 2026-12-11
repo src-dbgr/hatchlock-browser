@@ -1,0 +1,105 @@
+/*
+ * Colours, buttons and the appearance of the popup and the options page. The appearance setting puts
+ * data-theme="dark" or "light" on the root element; without it (automatic) the system's prefers-color-scheme
+ * decides. Both palettes meet WCAG 2.2 AA: text at least 4.5:1 on its background (body text about 15:1, muted
+ * text and coloured text 5.4:1 or more), control borders and the focus ring at least 3:1.
+ */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1b1f24;
+  --muted: #5b6470;
+  --line: #d9dde3;
+  --control: #767f8a;
+  --accent: #0f6e63;
+  --accent-fg: #ffffff;
+  --warn: #8a5a00;
+  --danger: #a4262c;
+  --notice: #eef6f5;
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* the dark palette, twice: once for "automatic" with a dark system, once for "dark" */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17191c;
+    --fg: #e7e9ec;
+    --muted: #a0a8b3;
+    --line: #33373d;
+    --control: #7d8691;
+    --accent: #3fb6a5;
+    --accent-fg: #0b1513;
+    --warn: #e0b45a;
+    --danger: #f07178;
+    --notice: #1f2a29;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #17191c;
+  --fg: #e7e9ec;
+  --muted: #a0a8b3;
+  --line: #33373d;
+  --control: #7d8691;
+  --accent: #3fb6a5;
+  --accent-fg: #0b1513;
+  --warn: #e0b45a;
+  --danger: #f07178;
+  --notice: #1f2a29;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.notice {
+  background: var(--notice);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 8px 0;
+}
+
+button {
+  font: inherit;
+  border-radius: 6px;
+  border: 1px solid var(--control);
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button.link {
+  border: none;
+  padding: 0;
+  color: var(--muted);
+  text-decoration: underline;
+}

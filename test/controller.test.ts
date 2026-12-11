@@ -5,6 +5,7 @@ import { importPairingKey } from '../src/bridge/crypto';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
 import type { FillMode, FillResult } from '../src/page/inject';
 import type { CandidateView, View } from '../src/shared/messages';
+import { DEFAULT_SETTINGS, type Settings } from '../src/shared/settings';
 import { FakeHatchlock } from './fake-hatchlock';
 
 const A = '0123456789abcdef';
@@ -39,6 +40,8 @@ let store: ReturnType<typeof memoryPairingStore>;
 let injector: FakeInjector;
 let tab: TabInfo;
 let controller: Controller;
+let settings: Settings;
+let settingsReads: number;
 
 beforeEach(() => {
   app = new FakeHatchlock();
@@ -46,7 +49,12 @@ beforeEach(() => {
   injector = new FakeInjector();
   tab = { active: true, url: 'https://example.com/login?next=/secret#x' };
   const bridge = new Bridge({ connect: app.connect, caller: app.caller, store, timeoutMs: 200 });
-  controller = new Controller(bridge, { get: async () => tab }, injector, 'Chrome');
+  settings = DEFAULT_SETTINGS;
+  settingsReads = 0;
+  controller = new Controller(bridge, { get: async () => tab }, injector, 'Chrome', async () => {
+    settingsReads += 1;
+    return settings;
+  });
 });
 
 async function pair(): Promise<void> {
@@ -237,5 +245,49 @@ describe('fill', () => {
     expect((await controller.handle({ type: 'disconnect' })).outcome).toEqual({ kind: 'done', what: 'disconnected' });
     expect(store.current).toBeNull();
     expect(await view()).toEqual({ kind: 'unpaired' });
+  });
+});
+
+describe('the switches of the options page', () => {
+  beforeEach(async () => {
+    withLogins();
+    await pair();
+  });
+
+  it('fill logins off: refuses with FILL_LOGINS_OFF before touching the page or asking for a secret', async () => {
+    const [exact] = await ready();
+    settings = { ...DEFAULT_SETTINGS, fillLogins: false };
+    const outcome = (await controller.handle({ type: 'fill', instance: A, ref: exact!.ref, confirmed: true })).outcome;
+    expect(outcome).toEqual({ kind: 'failed', code: 'FILL_LOGINS_OFF' });
+    expect(injector.calls).toEqual([]);
+    expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
+    // codes are a switch of their own
+    injector.result = { ok: true, username: false, password: false, code: true };
+    expect((await controller.handle({ type: 'fill-code', instance: A, ref: exact!.ref })).outcome)
+      .toEqual({ kind: 'done', what: 'filled' });
+  });
+
+  it('fill codes off: refuses with FILL_CODES_OFF; logins and Copy code still work', async () => {
+    const [exact] = await ready();
+    settings = { ...DEFAULT_SETTINGS, fillCodes: false };
+    expect((await controller.handle({ type: 'fill-code', instance: A, ref: exact!.ref })).outcome)
+      .toEqual({ kind: 'failed', code: 'FILL_CODES_OFF' });
+    expect(injector.calls).toEqual([]);
+    expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
+    expect((await controller.handle({ type: 'fill', instance: A, ref: exact!.ref, confirmed: false })).outcome)
+      .toEqual({ kind: 'done', what: 'filled' });
+    expect((await controller.handle({ type: 'copy-code', instance: A, ref: exact!.ref })).outcome)
+      .toEqual({ kind: 'done', what: 'copied' });
+  });
+
+  it('reads the settings for every click, so a change applies to the next one', async () => {
+    const [exact] = await ready();
+    settings = { ...DEFAULT_SETTINGS, fillLogins: false };
+    expect((await controller.handle({ type: 'fill', instance: A, ref: exact!.ref, confirmed: false })).outcome)
+      .toEqual({ kind: 'failed', code: 'FILL_LOGINS_OFF' });
+    settings = DEFAULT_SETTINGS;
+    expect((await controller.handle({ type: 'fill', instance: A, ref: exact!.ref, confirmed: false })).outcome)
+      .toEqual({ kind: 'done', what: 'filled' });
+    expect(settingsReads).toBe(2);
   });
 });

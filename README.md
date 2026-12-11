@@ -25,6 +25,22 @@ section "Browser bridge" (the protocol).
     both hosts. *Copy code* makes the app copy the current one-time code to the clipboard; *Fill
     code* writes it into a field marked `autocomplete="one-time-code"`.
   * *Disconnect this browser* deletes the key here and tells the app.
+  * *Settings* opens the settings page.
+* **Settings page** (the *Settings* link in the popup, or the extension's *Options*/*Preferences* in the
+  browser's extension manager; it opens in a tab). Saved in this browser profile only (`storage.local`), never
+  a secret:
+  * *Fill logins* and *Fill one-time codes* (both on by default). Turned off, the background refuses the click
+    (`FILL_LOGINS_OFF`, `FILL_CODES_OFF`) before it asks the app for anything, and the popup says so. *Copy code*
+    is not affected.
+  * *Coming later*: *Menu inside the page* (on), *Copy the one-time code after filling a login* (off), *Cards*
+    (on), *Identities* (on). They are saved now and take effect when those features arrive; today they change
+    nothing.
+  * *Appearance*: automatic (follows the system's light or dark mode, the default), dark or light, for the popup
+    and the settings page.
+  * *Keyboard shortcut*: shows the current shortcut and how to change it (Chrome:
+    `chrome://extensions/shortcuts`, Edge: `edge://extensions/shortcuts`; Firefox: *Add-ons and themes*, gear
+    button, *Manage Extension Shortcuts*).
+  * *Disconnect this browser*, as in the popup.
 * Several running Hatchlock instances (vault folders) are supported: one connection each.
 
 Not in the MVP: an icon or menu inside the page, filling inside frames, saving logins,
@@ -54,7 +70,7 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
 
 ## Security notes
 
-* **Permissions:** exactly `nativeMessaging`, `activeTab`, `scripting`, `storage`. No host
+* **Permissions:** exactly `nativeMessaging`, `activeTab`, `scripting`, `storage` (the settings page adds none). No host
   permissions, no `<all_urls>`, no permanent content script, no `externally_connectable`, no
   clipboard permission, no network access (the extension pages' CSP is `default-src 'none'`).
 * **Filling:** only on your click in the popup, only into the top document. A probe reports the
@@ -90,6 +106,10 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   overwritten right after use; nothing secret is written to any storage or log (there are no
   `console` calls; the build fails if one appears). JavaScript strings cannot be wiped: the value
   passed to the page exists as a string for the duration of the fill, as the concept states (8).
+* **Messages to the background:** only from the extension's own pages, recognised by the extension id and the
+  exact page URL. The popup may send its requests; the settings page may send only `disconnect` (no view, no
+  candidates, no fill). Settings are read and validated on every fill; anything unknown or malformed falls back to
+  the default.
 * **`UNPAIRED` never deletes the key** (an error in clear is unauthenticated); the popup offers
   *Connect again* and *Forget*. A host whose `hello` MAC does not verify is shown as "This is not
   your Hatchlock" and gets nothing.
@@ -177,8 +197,9 @@ src/bridge/       crypto (HKDF, HMAC, AES-GCM, base64), secret frames, relay por
 src/background/   the background: browser APIs (main.ts), sender gate and injection (wiring.ts), the answers (controller.ts)
 src/page/         the probe and fill functions injected into the page
 src/popup/        the popup
-src/shared/       popup/background messages, page origin, browser name, host display (punycode)
-static/           popup.html, popup.css, icons
+src/options/      the settings page
+src/shared/       popup/background messages, settings, page origin, browser name, host display (punycode)
+static/           popup.html, options.html, theme.css (colours, light and dark), popup.css, options.css, icons
 scripts/          build, manifests, packaging, icons
 test/             unit tests (vitest; jsdom for page and popup; a fake relay and app built on Node's crypto)
 ```

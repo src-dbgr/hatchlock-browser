@@ -27,7 +27,7 @@ export async function buildTarget(target, outdir, { key }) {
   mkdirSync(outdir, { recursive: true });
   await build({
     absWorkingDir: new URL('.', root).pathname,
-    entryPoints: { background: 'src/background/main.ts', popup: 'src/popup/main.ts' },
+    entryPoints: { background: 'src/background/main.ts', popup: 'src/popup/main.ts', options: 'src/options/main.ts' },
     outdir,
     bundle: true,
     format: 'iife',

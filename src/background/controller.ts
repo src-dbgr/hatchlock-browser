@@ -9,6 +9,11 @@ import { BridgeFailure, HOST_EXITED, NO_HOST, PROTOCOL } from '../bridge/relay';
 import type { FillMode, FillResult } from '../page/inject';
 import type { CandidateView, Outcome, PageInfo, PageProblem, Request, Response, VaultView, View } from '../shared/messages';
 import { pageOf, type BrowserName } from '../shared/origin';
+import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
+
+/** The refusals of the settings' switches (options page): nothing is asked of the app or the page. */
+export const FILL_LOGINS_OFF = 'FILL_LOGINS_OFF';
+export const FILL_CODES_OFF = 'FILL_CODES_OFF';
 
 export interface TabInfo {
   readonly active: boolean;
@@ -54,8 +59,13 @@ export class Controller {
   private current: Current | null = null;
   private lastTabId: number | null = null;
 
+  /**
+   * @param settings reads the current settings; called for every fill, so a switch changed on the options page
+   *   applies to the next click
+   */
   constructor(private readonly bridge: Bridge, private readonly tabs: TabsApi, private readonly injector: Injector,
-    private readonly browser: BrowserName) {
+    private readonly browser: BrowserName,
+    private readonly settings: () => Promise<Settings> = () => Promise.resolve(DEFAULT_SETTINGS)) {
   }
 
   async handle(request: Request): Promise<Response> {
@@ -301,6 +311,9 @@ export class Controller {
    */
   private async fill(instance: string, ref: string, confirmed: boolean): Promise<Outcome> {
     try {
+      if (!(await this.settings()).fillLogins) {
+        throw new BridgeFailure(FILL_LOGINS_OFF);
+      }
       const { current, candidate, session } = await this.chosen(instance, ref);
       if (candidate.match === 'site' && !confirmed) {
         throw new BridgeFailure('CONFIRM_SITE');
@@ -339,6 +352,9 @@ export class Controller {
   /** Fill a one-time code into the field marked `autocomplete="one-time-code"`. */
   private async fillCode(instance: string, ref: string): Promise<Outcome> {
     try {
+      if (!(await this.settings()).fillCodes) {
+        throw new BridgeFailure(FILL_CODES_OFF);
+      }
       const { current, candidate, session } = await this.chosen(instance, ref);
       if (!candidate.hasTotp) {
         throw new BridgeFailure('NO_TOTP');

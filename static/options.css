@@ -1,0 +1,75 @@
+/* The options page's layout; colours, buttons and the appearance are in theme.css. */
+
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px 20px 32px;
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+p {
+  margin: 6px 0;
+}
+
+section,
+fieldset {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  padding: 14px 0;
+}
+
+legend {
+  padding: 0;
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  align-items: start;
+  margin: 8px 0;
+}
+
+.option input {
+  margin: 3px 0 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.option .hint {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.shortcut {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  border: 1px solid var(--control);
+  border-radius: 4px;
+  padding: 0 6px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.status {
+  min-height: 1.4em;
+  color: var(--muted);
+}

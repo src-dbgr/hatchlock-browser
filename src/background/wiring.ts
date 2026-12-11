@@ -19,6 +19,18 @@ export function isFromPopup(sender: Sender, runtimeId: string, popupUrl: string)
   return sender.id === runtimeId && sender.tab === undefined && sender.url === popupUrl;
 }
 
+/**
+ * The requests the options page may send: only *Disconnect this browser*. It gets no view, no candidates and no
+ * fill. The options page opens in a tab, so its sender carries that tab; it is still the extension's own page,
+ * recognised by the extension id and its exact URL.
+ */
+export const OPTIONS_REQUESTS: ReadonlySet<Request['type']> = new Set(['disconnect']);
+
+/** The extension's own options page (exact URL, no query or fragment), from no other extension. */
+export function isFromOptions(sender: Sender, runtimeId: string, optionsUrl: string): boolean {
+  return sender.id === runtimeId && sender.url === optionsUrl;
+}
+
 export interface MessageRuntime {
   readonly id: string;
   getURL(path: string): string;
@@ -29,19 +41,21 @@ export interface MessageRuntime {
 }
 
 /**
- * Answers the popup's requests, one at a time (views and clicks never interleave). Anything not from the popup, or
- * not a request of the popup's shape, gets no answer at all.
+ * Answers the popup's requests, one at a time (views and clicks never interleave), and the options page's
+ * *Disconnect*. Anything else, or anything not of a request's shape, gets no answer at all.
  */
 export function listen(runtime: MessageRuntime, handle: (request: Request) => Promise<Response>,
   afterEach: () => void = () => undefined): void {
   const popupUrl = runtime.getURL('popup.html');
+  const optionsUrl = runtime.getURL('options.html');
   let chain: Promise<unknown> = Promise.resolve();
   runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!isFromPopup(sender, runtime.id, popupUrl)) {
+    const fromPopup = isFromPopup(sender, runtime.id, popupUrl);
+    if (!fromPopup && !isFromOptions(sender, runtime.id, optionsUrl)) {
       return false;
     }
     const request = parseRequest(message);
-    if (request === null) {
+    if (request === null || (!fromPopup && !OPTIONS_REQUESTS.has(request.type))) {
       return false;
     }
     const next = chain.then(() => handle(request));

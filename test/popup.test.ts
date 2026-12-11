@@ -20,12 +20,13 @@ function readyView(candidates: CandidateView[], over: Partial<Extract<View, { ki
 let requests: Request[];
 let answer: (request: Request) => Response;
 let close: ReturnType<typeof vi.fn<() => void>>;
+let openSettings: ReturnType<typeof vi.fn<() => void>>;
 
 async function open(view: View): Promise<void> {
   const first = answer;
   answer = (request) => (request.type === 'view' ? { view } : first(request));
   document.body.innerHTML = '<main id="app"></main>';
-  const popup = new Popup({ root: document.getElementById('app')!, tabId: 3, close,
+  const popup = new Popup({ root: document.getElementById('app')!, tabId: 3, close, openSettings,
     send: async (request) => {
       requests.push(request);
       return answer(request);
@@ -37,6 +38,7 @@ beforeEach(() => {
   requests = [];
   answer = () => ({});
   close = vi.fn<() => void>();
+  openSettings = vi.fn<() => void>();
 });
 
 describe('status states', () => {
@@ -199,4 +201,28 @@ describe('candidates', () => {
     await screen.findByText('This browser is disconnected from Hatchlock.');
     expect(requests.at(-1)).toEqual({ type: 'disconnect' });
   });
+
+  it('a switch turned off on the options page: a friendly message and Open settings', async () => {
+    await open(readyView([candidate({ hasTotp: true })]));
+    answer = () => ({ outcome: { kind: 'failed', code: 'FILL_LOGINS_OFF' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    await screen.findByText('Filling logins is turned off in the settings of this extension.');
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    answer = () => ({ outcome: { kind: 'failed', code: 'FILL_CODES_OFF' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill code' }));
+    await screen.findByText('Filling one-time codes is turned off in the settings of this extension.');
+  });
+});
+
+describe('settings link', () => {
+  for (const view of [{ kind: 'locked' }, { kind: 'no-host' }, readyView([candidate()])] as View[]) {
+    it(`${view.kind}: offers Settings, which opens the options page`, async () => {
+      await open(view);
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      expect(openSettings).toHaveBeenCalledTimes(1);
+      expect(requests.map((r) => r.type)).toEqual(['view']);
+    });
+  }
 });

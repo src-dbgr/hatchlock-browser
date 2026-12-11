@@ -4,6 +4,7 @@ import type { Response } from '../src/shared/messages';
 
 const ID = 'mhcopiloajlhhfohjljlihddjfkhhnij';
 const POPUP = `chrome-extension://${ID}/popup.html`;
+const OPTIONS = `chrome-extension://${ID}/options.html`;
 
 /** A mocked runtime: `deliver` plays the browser handing a message to the background's listener. */
 function runtime() {
@@ -79,6 +80,44 @@ describe('the sender gate (L6)', () => {
     await Promise.all([deliver({ type: 'view', tabId: 1 }, { id: ID, url: POPUP }),
       deliver({ type: 'start' }, { id: ID, url: POPUP })]);
     expect(order).toEqual(['start view', 'end view', 'start start', 'end start']);
+  });
+});
+
+describe('the options page', () => {
+  it('may send Disconnect only, also from its tab', async () => {
+    const { mock, deliver } = runtime();
+    const handle = vi.fn(async (): Promise<Response> => ({ outcome: { kind: 'done', what: 'disconnected' } }));
+    listen(mock, handle);
+    for (const sender of [{ id: ID, url: OPTIONS }, { id: ID, url: OPTIONS, tab: { id: 4 } }]) {
+      expect(await deliver({ type: 'disconnect' }, sender)).toEqual({ handled: true,
+        response: { outcome: { kind: 'done', what: 'disconnected' } } });
+    }
+    expect(handle).toHaveBeenCalledTimes(2);
+  });
+
+  const others: unknown[] = [{ type: 'view', tabId: 1 }, { type: 'fill', instance: 'a', ref: 'r', confirmed: true },
+    { type: 'fill-code', instance: 'a', ref: 'r' }, { type: 'copy-code', instance: 'a', ref: 'r' },
+    { type: 'pair-begin' }, { type: 'pair-confirm', code: '123456' }, { type: 'start' }, { type: 'open-app' },
+    { type: 'forget' }];
+  for (const message of others) {
+    it(`gets no answer to ${(message as { type: string }).type}`, async () => {
+      const { mock, deliver } = runtime();
+      const handle = vi.fn(async (): Promise<Response> => ({}));
+      listen(mock, handle);
+      expect(await deliver(message, { id: ID, url: OPTIONS })).toEqual({ handled: false });
+      expect(handle).not.toHaveBeenCalled();
+    });
+  }
+
+  it('is recognised by the extension id and the exact URL only', async () => {
+    const { mock, deliver } = runtime();
+    const handle = vi.fn(async (): Promise<Response> => ({}));
+    listen(mock, handle);
+    for (const sender of [{ id: 'abcdefghijklmnopabcdefghijklmnop', url: OPTIONS }, { id: ID, url: `${OPTIONS}#x` },
+      { url: OPTIONS }]) {
+      expect(await deliver({ type: 'disconnect' }, sender)).toEqual({ handled: false });
+    }
+    expect(handle).not.toHaveBeenCalled();
   });
 });
 

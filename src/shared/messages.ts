@@ -1,6 +1,7 @@
 /**
  * The messages between the popup and the background. The popup is an extension page; the background accepts
- * these only from it (never from a tab, see background/main.ts). Nothing here ever carries a password or a code:
+ * these only from it, and `disconnect` from the options page (never from a web page or another extension, see
+ * background/wiring.ts). Nothing here ever carries a password or a code:
  * the background is the only part of the extension that sees a secret (concept 7.1).
  */
 

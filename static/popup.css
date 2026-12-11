@@ -1,37 +1,8 @@
-:root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --fg: #1b1f24;
-  --muted: #5b6470;
-  --line: #d9dde3;
-  --accent: #0f6e63;
-  --accent-fg: #ffffff;
-  --warn: #8a5a00;
-  --danger: #a4262c;
-  --notice: #eef6f5;
-  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #17191c;
-    --fg: #e7e9ec;
-    --muted: #a0a8b3;
-    --line: #33373d;
-    --accent: #3fb6a5;
-    --accent-fg: #0b1513;
-    --warn: #e0b45a;
-    --danger: #f07178;
-    --notice: #1f2a29;
-  }
-}
+/* The popup's layout; colours, buttons and the appearance are in theme.css. */
 
 body {
-  margin: 0;
   min-width: 320px;
   max-width: 400px;
-  background: var(--bg);
-  color: var(--fg);
 }
 
 main {
@@ -63,10 +34,6 @@ p {
   font-weight: 600;
 }
 
-.muted {
-  color: var(--muted);
-}
-
 .warning {
   color: var(--warn);
 }
@@ -75,13 +42,6 @@ p {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
   word-break: break-all;
-}
-
-.notice {
-  background: var(--notice);
-  border-radius: 6px;
-  padding: 6px 10px;
-  margin: 8px 0;
 }
 
 ul {
@@ -128,34 +88,6 @@ li {
   flex-basis: 100%;
 }
 
-button {
-  font: inherit;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  padding: 4px 10px;
-  background: transparent;
-  color: var(--fg);
-  cursor: pointer;
-}
-
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
-}
-
-button.danger {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
-button.link {
-  border: none;
-  padding: 0;
-  color: var(--muted);
-  text-decoration: underline;
-}
-
 form {
   display: flex;
   flex-wrap: wrap;
@@ -174,10 +106,17 @@ input {
   letter-spacing: 0.2em;
   width: 8ch;
   padding: 4px 6px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   border-radius: 6px;
   background: var(--bg);
   color: var(--fg);
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 footer {
