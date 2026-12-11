@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GECKO_ID, OPTIONAL_HOST_PERMISSIONS, PERMISSIONS, devKey, manifest } from '../scripts/manifest.mjs';
 import { INLINE_SCRIPT } from '../src/background/inline';
@@ -32,6 +33,21 @@ describe('manifests', () => {
       expect(Object.keys(m.commands as object)).toEqual(['_execute_action']);
       expect((m.content_security_policy as { extension_pages: string }).extension_pages)
         .toMatch(/script-src 'self';/);
+    });
+  }
+
+  for (const target of ['chrome', 'firefox'] as const) {
+    it(`${target}: translated texts (default English) add no permission and change no security setting`, () => {
+      const m = manifest(target, { version: '1.2.3' });
+      expect(m.default_locale).toBe('en');
+      expect(existsSync(new URL('static/_locales/en/messages.json', root))).toBe(true);
+      expect(existsSync(new URL('static/_locales/de/messages.json', root))).toBe(true);
+      expect((m.commands as { _execute_action: { description: string } })._execute_action.description)
+        .toBe('__MSG_commandOpen__');
+      expect(m.permissions).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
+      expect((m.content_security_policy as { extension_pages: string }).extension_pages).toBe("default-src 'none'; "
+        + "script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; "
+        + "frame-ancestors 'none'");
     });
   }
 

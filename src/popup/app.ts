@@ -4,6 +4,7 @@
  * asks for the master passphrase; every text from the vault is shown as text (textContent), never as markup.
  */
 
+import { t, type MessageKey } from '../shared/i18n';
 import { displayHost } from '../shared/idn';
 import type { CandidateView, LookalikeView, Outcome, Request, Response, VaultView, View } from '../shared/messages';
 
@@ -24,6 +25,39 @@ type NoticeAction = 'open-app' | 'settings' | null;
 interface Notice {
   readonly text: string;
   readonly action: NoticeAction;
+  /** An error: announced at once (role="alert"); other notices politely (role="status"). */
+  readonly urgent: boolean;
+}
+
+/** The id of the hidden description of the action guard's buttons while they wait. */
+const GUARD_HINT_ID = 'guard-hint';
+
+/** The text of each code whose message is fixed. */
+const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
+  CONFIRM_IN_APP: 'err_confirmInApp',
+  REPROMPT: 'err_reprompt',
+  RATE_LIMITED: 'err_rateLimited',
+  FORM_HIDDEN: 'err_formHidden',
+  NO_FORM: 'err_noForm',
+  NO_CODE_FIELD: 'err_noCodeField',
+  PAGE_CHANGED: 'err_pageChanged',
+  NOT_TOP: 'err_pageChanged',
+  NOT_FOUND: 'err_notFound',
+  NO_PASSWORD: 'err_noPassword',
+  NO_TOTP: 'err_noTotp',
+  PAIRING_FAILED: 'err_pairingFailed',
+  NO_PENDING_PAIRING: 'err_noPendingPairing',
+  PAIRING_BUSY: 'err_pairingBusy',
+  NOT_INSTALLED: 'err_notInstalled',
+  START_FAILED: 'err_startFailed',
+  MEMORY_LOW: 'err_memoryLow',
+  FILL_LOGINS_OFF: 'err_fillLoginsOff',
+  FILL_CODES_OFF: 'err_fillCodesOff',
+};
+
+/** "1 attempt left." or "N attempts left." */
+export function attemptsLeft(count: number): string {
+  return count === 1 ? t('attemptsLeftOne') : t('attemptsLeftOther', { count });
 }
 
 /** The lookalikes of the vaults, each host once (strong if any vault says so), strong ones first. */
@@ -38,51 +72,12 @@ export function lookalikesOf(vaults: readonly VaultView[]): LookalikeView[] {
   return [...byHost.values()].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'strong' ? -1 : 1));
 }
 
-export function messageOf(code: string, attemptsLeft?: number): string {
-  switch (code) {
-    case 'CONFIRM_IN_APP':
-      return 'Confirm this in the Hatchlock app, then click again.';
-    case 'REPROMPT':
-      return 'This login is protected: confirm it with your master passphrase in the Hatchlock app, then click again.';
-    case 'RATE_LIMITED':
-      return 'Too many requests at once. Wait a moment and try again.';
-    case 'FORM_HIDDEN':
-      return 'The login form is hidden or covered on this page.';
-    case 'NO_FORM':
-      return 'No login form found. Click into the username field first, then open Hatchlock again.';
-    case 'NO_CODE_FIELD':
-      return 'No one-time-code field found. Click into the code field first, then open Hatchlock again.';
-    case 'PAGE_CHANGED':
-    case 'NOT_TOP':
-      return 'The page changed. Open Hatchlock again.';
-    case 'NOT_FOUND':
-      return 'This login changed in Hatchlock. Open Hatchlock again.';
-    case 'NO_PASSWORD':
-      return 'This login has no password.';
-    case 'NO_TOTP':
-      return 'This login has no one-time code.';
-    case 'WRONG_CODE':
-      return attemptsLeft === undefined ? 'Wrong code.'
-        : `Wrong code. ${attemptsLeft} ${attemptsLeft === 1 ? 'attempt' : 'attempts'} left.`;
-    case 'PAIRING_FAILED':
-      return 'Connecting failed after three wrong codes. Start again.';
-    case 'NO_PENDING_PAIRING':
-      return 'The code has expired. Start again.';
-    case 'PAIRING_BUSY':
-      return 'Another browser is connecting right now. Try again in two minutes.';
-    case 'NOT_INSTALLED':
-      return 'This Hatchlock is not an installed package. Start it yourself.';
-    case 'START_FAILED':
-      return 'Hatchlock could not be started from the browser. Start it yourself (on Windows from the Start menu).';
-    case 'MEMORY_LOW':
-      return 'Hatchlock is low on memory. Restart Hatchlock.';
-    case 'FILL_LOGINS_OFF':
-      return 'Filling logins is turned off in the settings of this extension.';
-    case 'FILL_CODES_OFF':
-      return 'Filling one-time codes is turned off in the settings of this extension.';
-    default:
-      return `Hatchlock could not do this (${code}).`;
+export function messageOf(code: string, attemptsLeftCount?: number): string {
+  if (code === 'WRONG_CODE') {
+    return attemptsLeftCount === undefined ? t('err_wrongCode') : `${t('err_wrongCode')} ${attemptsLeft(attemptsLeftCount)}`;
   }
+  const key = Object.hasOwn(CODE_TEXT, code) ? CODE_TEXT[code] : undefined;
+  return key === undefined ? t('err_unknown', { code }) : t(key);
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
@@ -96,9 +91,14 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, classN
   return node;
 }
 
-function button(label: string, onClick: () => void, className = 'secondary'): HTMLButtonElement {
+/**
+ * A button. `focusKey` names it across re-renders (default: its label), so that the focus stays on it when the
+ * popup renders again; within a list item the item's key is added (focusKeyOf).
+ */
+function button(label: string, onClick: () => void, className = 'secondary', focusKey = label): HTMLButtonElement {
   const b = el('button', label, className);
   b.type = 'button';
+  b.dataset.focus = focusKey;
   b.addEventListener('click', onClick);
   return b;
 }
@@ -107,7 +107,7 @@ function button(label: string, onClick: () => void, className = 'secondary'): HT
  * When the actions that act on the page or the connection (Fill, Fill code, Copy code, Disconnect) may be used: only
  * after the popup has shown its content, with its window focused, for `delayMs` (click timing: a page that opens
  * Hatchlock just before the user clicks must not have that click land on Fill). The time restarts on every render
- * and when the window gets the focus back; without the focus the buttons are disabled.
+ * and when the window gets the focus back; without the focus the buttons are unavailable (`aria-disabled`).
  */
 export interface ActionGuard {
   readonly delayMs: number;
@@ -135,17 +135,47 @@ export interface PopupOptions {
   readonly guard: ActionGuard;
 }
 
+/** The key of a focusable element across re-renders: its list item's key and its own (see `button`). */
+function focusKeyOf(node: Element | null): string | null {
+  if (!(node instanceof HTMLElement) || node.dataset.focus === undefined) {
+    return null;
+  }
+  const item = node.closest<HTMLElement>('[data-key]');
+  return `${item?.dataset.key ?? ''}|${node.dataset.focus}`;
+}
+
 export class Popup {
   private view: View | null = null;
   private notice: Notice | null = null;
+  /** The notice was set by the last request and has not been announced yet. */
+  private noticeFresh = false;
   private confirming: CandidateView | null = null;
   private confirmingDisconnect = false;
   private busy = false;
   /** Since when the content has been shown with the window focused; null without the focus. */
   private armedAt: number | null = null;
   private guarded: HTMLButtonElement[] = [];
+  /** The focus key to move to after the next render (a confirmation that opened or closed). */
+  private pendingFocus: string | null = null;
+  /** What the live regions said last: the state and a strong lookalike warning are announced when they change. */
+  private announcedState = '';
+  private announcedAlert = '';
+  private readonly content: HTMLElement;
+  /** Persistent live regions (a region added together with its text is not reliably announced). */
+  private readonly status: HTMLElement;
+  private readonly alert: HTMLElement;
+  private entryIds = 0;
 
   constructor(private readonly options: PopupOptions) {
+    this.content = el('div', undefined, 'content');
+    this.status = el('div', undefined, 'sr-only');
+    this.status.setAttribute('role', 'status');
+    this.alert = el('div', undefined, 'sr-only');
+    this.alert.setAttribute('role', 'alert');
+    const hint = el('p', t('guard_wait'));
+    hint.id = GUARD_HINT_ID;
+    hint.hidden = true;
+    options.root.replaceChildren(this.content, this.status, this.alert, hint);
   }
 
   async start(): Promise<void> {
@@ -175,12 +205,16 @@ export class Popup {
     try {
       return await this.options.send(request);
     } catch {
-      this.notice = { text: 'The extension could not reach its background. Close the popup and open it again.',
-        action: null };
+      this.setNotice({ text: t('popup_noBackground'), action: null, urgent: true });
       return null;
     } finally {
       this.busy = false;
     }
+  }
+
+  private setNotice(notice: Notice | null): void {
+    this.notice = notice;
+    this.noticeFresh = notice !== null;
   }
 
   /** Runs a request and shows what it did; reloads the view where the state changed. */
@@ -188,7 +222,7 @@ export class Popup {
     if (this.busy) {
       return;
     }
-    this.notice = null;
+    this.setNotice(null);
     this.render();
     const response = await this.call(request);
     if (response === null) {
@@ -204,33 +238,33 @@ export class Popup {
         this.options.close();
         return;
       }
-      this.notice = this.noticeOf(outcome);
+      this.setNotice(this.noticeOf(outcome));
       if (outcome.kind === 'failed' && RELOAD.has(outcome.code) && response.view === undefined) {
         const keep = this.notice;
         await this.reload();
-        this.notice = keep;
+        this.setNotice(keep);
       }
     }
     this.render();
   }
 
   private noticeOf(outcome: Outcome): Notice | null {
+    const info = (key: MessageKey): Notice => ({ text: t(key), action: null, urgent: false });
     switch (outcome.kind) {
       case 'disconnected-locally':
-        return { text: 'This browser forgot its connection. Hatchlock could not be told: remove the pairing there '
-          + '(Settings, Browser extension).', action: null };
+        return info('notice_disconnectedLocally');
       case 'done':
         switch (outcome.what) {
           case 'copied':
-            return { text: 'Hatchlock copied the code. It clears the clipboard after 20 seconds.', action: null };
+            return info('notice_copied');
           case 'started':
-            return { text: 'Starting Hatchlock. Unlock it in its tab, then open this popup again.', action: null };
+            return info('notice_started');
           case 'opened':
-            return { text: 'Hatchlock opened its window in your browser.', action: null };
+            return info('notice_opened');
           case 'disconnected':
-            return { text: 'This browser is disconnected from Hatchlock.', action: null };
+            return info('notice_disconnected');
           case 'forgotten':
-            return { text: 'This browser forgot its connection to Hatchlock.', action: null };
+            return info('notice_forgotten');
           default:
             return null;
         }
@@ -239,7 +273,8 @@ export class Popup {
           return null;
         }
         return { text: messageOf(outcome.code, outcome.attemptsLeft),
-          action: OPEN_APP.has(outcome.code) ? 'open-app' : OPEN_SETTINGS.has(outcome.code) ? 'settings' : null };
+          action: OPEN_APP.has(outcome.code) ? 'open-app' : OPEN_SETTINGS.has(outcome.code) ? 'settings' : null,
+          urgent: true };
     }
   }
 
@@ -265,20 +300,35 @@ export class Popup {
     }
   }
 
+  /**
+   * The guarded buttons are `aria-disabled` while they wait, not `disabled`: they keep the focus (a keyboard user
+   * does not lose their place when the popup renders again) and a screen reader announces them as unavailable, with
+   * the reason as their description. Their click handlers ignore every click until the guard allows it.
+   */
   private updateGuarded(): void {
     const armed = this.armed();
     for (const b of this.guarded) {
-      b.disabled = !armed;
+      b.setAttribute('aria-disabled', String(!armed));
+      const described = [b.dataset.describedBy ?? '', armed ? '' : GUARD_HINT_ID].filter((id) => id !== '').join(' ');
+      if (described === '') {
+        b.removeAttribute('aria-describedby');
+      } else {
+        b.setAttribute('aria-describedby', described);
+      }
     }
   }
 
-  /** A button of an action on the page or the connection: disabled, and ignored, until the guard allows it. */
-  private guardedButton(label: string, onClick: () => void, className?: string): HTMLButtonElement {
+  /** A button of an action on the page or the connection: unavailable, and ignored, until the guard allows it. */
+  private guardedButton(label: string, onClick: () => void, className?: string, focusKey?: string,
+    describedBy?: string): HTMLButtonElement {
     const b = button(label, () => {
       if (this.armed()) {
         onClick();
       }
-    }, className);
+    }, className, focusKey);
+    if (describedBy !== undefined) {
+      b.dataset.describedBy = describedBy;
+    }
     this.guarded.push(b);
     return b;
   }
@@ -286,78 +336,191 @@ export class Popup {
   // ------------------------------------------------------------------ rendering
 
   render(): void {
+    const active = this.content.ownerDocument.activeElement;
+    const hadFocus = active !== null && this.content.contains(active);
+    const previous = hadFocus ? focusKeyOf(active) : null;
     this.guarded = [];
+    this.entryIds = 0;
     this.renderContent();
+    this.restoreFocus(previous, hadFocus);
+    this.announce();
     this.arm(true);
   }
 
+  /**
+   * Keeps the keyboard focus where it was across a render (the same button, found by its focus key), or moves it
+   * where a confirmation asks for it; if the focused element is gone, the focus goes to the heading rather than
+   * being lost.
+   */
+  private restoreFocus(previous: string | null, hadFocus: boolean): void {
+    const wanted = this.pendingFocus ?? previous;
+    this.pendingFocus = null;
+    if (wanted !== null) {
+      for (const node of this.content.querySelectorAll<HTMLElement>('[data-focus]')) {
+        if (focusKeyOf(node) === wanted) {
+          node.focus();
+          return;
+        }
+      }
+    }
+    const active = this.content.ownerDocument.activeElement;
+    if (hadFocus && (active === null || !this.content.contains(active))) {
+      this.content.querySelector<HTMLElement>('h1')?.focus();
+    }
+  }
+
+  /** Tells screen readers what changed: a fresh notice, a new state, a strong lookalike warning. */
+  private announce(): void {
+    const polite: string[] = [];
+    const urgent: string[] = [];
+    if (this.noticeFresh && this.notice !== null) {
+      (this.notice.urgent ? urgent : polite).push(this.notice.text);
+    }
+    this.noticeFresh = false;
+    const state = this.stateText();
+    if (state !== '' && state !== this.announcedState) {
+      polite.push(state);
+    }
+    this.announcedState = state;
+    const warning = this.warningText();
+    if (warning !== '' && warning !== this.announcedAlert) {
+      urgent.push(warning);
+    }
+    this.announcedAlert = warning;
+    if (polite.length > 0) {
+      this.status.textContent = polite.join(' ');
+    }
+    if (urgent.length > 0) {
+      this.alert.textContent = urgent.join(' ');
+    }
+  }
+
+  /** One sentence for the current state (what a sighted user sees first), '' while connecting. */
+  private stateText(): string {
+    const view = this.view;
+    if (view === null) {
+      return '';
+    }
+    switch (view.kind) {
+      case 'no-host':
+        return t('view_noHost');
+      case 'host-failed':
+        return t('view_hostFailed');
+      case 'not-running':
+        return t('view_notRunning');
+      case 'locked':
+        return t('view_locked');
+      case 'unpaired':
+        return t('view_unpaired');
+      case 'pairing':
+        return `${t('pairing_title')} ${attemptsLeft(view.attemptsLeft)}`;
+      case 'revoked':
+        return t('view_revoked');
+      case 'rogue':
+        return t('view_rogue');
+      case 'no-access':
+        return t('view_noAccess');
+      case 'error':
+        return messageOf(view.code);
+      case 'ready': {
+        const page = view.page;
+        if (view.pageProblem !== null || page === null) {
+          return this.pageProblemText(view.pageProblem);
+        }
+        const host = displayHost(page.host);
+        const count = view.vaults.reduce((n, v) => n + v.candidates.length, 0);
+        if (count === 0 && view.lookupProblem !== null) {
+          return view.lookupProblem === 'CONFIRM_IN_APP' ? t('ready_lookupMoreInApp') : messageOf(view.lookupProblem);
+        }
+        if (count === 0) {
+          // a strong lookalike is announced as an alert (warningText); a weak one, which may be a sister site, here
+          const lookalikes = lookalikesOf(view.vaults);
+          return lookalikes.length === 0 ? t('ready_noLogins', { host }) : lookalikes.filter((l) => l.kind === 'weak')
+            .map((l) => t('lookalike_weak', { site: displayHost(l.host) })).join(' ');
+        }
+        return count === 1 ? t('ready_loginsOne', { host }) : t('ready_loginsOther', { count, host });
+      }
+    }
+  }
+
+  /** The strong lookalike warnings of the current view, as one text; '' without one. */
+  private warningText(): string {
+    const view = this.view;
+    if (view?.kind !== 'ready' || view.page === null || view.pageProblem !== null
+      || view.vaults.some((v) => v.candidates.length > 0)) {
+      return '';
+    }
+    const page = view.page;
+    return lookalikesOf(view.vaults).filter((l) => l.kind === 'strong')
+      .map((l) => this.lookalikeTexts(l, page.host).join(' ')).join(' ');
+  }
+
+  private pageProblemText(problem: string | null): string {
+    return problem === 'origin-mismatch' ? t('ready_originMismatch') : t('ready_onlyHttp');
+  }
+
   private renderContent(): void {
-    const root = this.options.root;
+    const root = this.content;
     root.replaceChildren();
     const header = el('header');
-    header.append(el('h1', 'Hatchlock'), button('Settings', () => this.options.openSettings(), 'link'));
+    const title = el('h1', t('extName'));
+    title.tabIndex = -1;
+    header.append(title, button(t('popup_settings'), () => this.options.openSettings(), 'link', 'settings'));
     root.append(header);
     const view = this.view;
     if (view === null) {
-      root.append(el('p', 'Connecting to Hatchlock…', 'muted'));
+      root.append(el('p', t('popup_connecting'), 'muted'));
       return;
     }
     if (this.notice !== null) {
       const box = el('div', undefined, 'notice');
-      box.setAttribute('role', 'status');
       box.append(el('p', this.notice.text));
       if (this.notice.action === 'open-app') {
-        box.append(button('Open Hatchlock', () => void this.run({ type: 'open-app' })));
+        box.append(button(t('popup_openHatchlock'), () => void this.run({ type: 'open-app' }), 'secondary',
+          'notice-open-app'));
       } else if (this.notice.action === 'settings') {
-        box.append(button('Open settings', () => this.options.openSettings()));
+        box.append(button(t('popup_openSettings'), () => this.options.openSettings()));
       }
       root.append(box);
     }
     switch (view.kind) {
       case 'no-host':
-        this.message(root, 'Hatchlock\'s browser connection is not set up.',
-          'In Hatchlock, open Settings, Browser extension, Set up browsers (or run "hatch browser setup"), then '
-          + 'open this popup again.');
+        this.message(root, t('view_noHost'), t('view_noHostDetail'));
         break;
       case 'host-failed':
-        this.message(root, 'The connection to Hatchlock stopped.',
-          'Hatchlock must be installed where only you can change it. Run Set up browsers in Hatchlock again.');
+        this.message(root, t('view_hostFailed'), t('view_hostFailedDetail'));
         break;
       case 'not-running':
-        this.message(root, 'Hatchlock is not running.');
-        root.append(button('Start Hatchlock', () => void this.run({ type: 'start' }), 'primary'));
+        this.message(root, t('view_notRunning'));
+        root.append(button(t('popup_start'), () => void this.run({ type: 'start' }), 'primary'));
         break;
       case 'locked':
-        this.message(root, 'Hatchlock is locked.',
-          'Unlock it in the Hatchlock tab. This extension never asks for your master passphrase.');
-        root.append(button('Open Hatchlock', () => void this.run({ type: 'open-app' }), 'primary'));
+        this.message(root, t('view_locked'), t('view_lockedDetail'));
+        root.append(button(t('popup_openHatchlock'), () => void this.run({ type: 'open-app' }), 'primary'));
         break;
       case 'unpaired':
-        this.message(root, 'Connect this browser to Hatchlock.',
-          'Hatchlock will show a 6-digit code. You type it here; the connection is for all vaults on this computer.');
-        root.append(button('Connect to Hatchlock', () => void this.run({ type: 'pair-begin' }), 'primary'));
+        this.message(root, t('view_unpaired'), t('view_unpairedDetail'));
+        root.append(button(t('popup_connect'), () => void this.run({ type: 'pair-begin' }), 'primary'));
         break;
       case 'pairing':
         this.pairing(root, view.attemptsLeft);
         break;
       case 'revoked':
-        this.message(root, 'This browser is no longer connected to Hatchlock.');
-        root.append(button('Connect again', () => void this.run({ type: 'pair-begin' }), 'primary'),
-          button('Forget', () => void this.run({ type: 'forget' })));
+        this.message(root, t('view_revoked'));
+        root.append(button(t('popup_connectAgain'), () => void this.run({ type: 'pair-begin' }), 'primary'),
+          button(t('popup_forget'), () => void this.run({ type: 'forget' })));
         break;
       case 'rogue':
-        this.message(root, 'This is not your Hatchlock.',
-          'The program that answered does not hold this browser\'s connection. Nothing was sent to it.');
+        this.message(root, t('view_rogue'), t('view_rogueDetail'));
         this.footer(root);
         break;
       case 'no-access':
-        this.message(root, 'The open vault has "No browser access" turned on.',
-          'Hatchlock answers no browser requests for it. Change it in the vault\'s settings in Hatchlock.');
+        this.message(root, t('view_noAccess'), t('view_noAccessDetail'));
         this.footer(root);
         break;
       case 'error':
         this.message(root, messageOf(view.code));
-        root.append(button('Try again', () => void this.reload()));
+        root.append(button(t('popup_tryAgain'), () => void this.reload()));
         break;
       case 'ready':
         this.ready(root, view);
@@ -373,11 +536,10 @@ export class Popup {
     }
   }
 
-  private pairing(root: HTMLElement, attemptsLeft: number): void {
-    this.message(root, 'Enter the code that Hatchlock shows.',
-      `Check that Hatchlock names this browser. ${attemptsLeft} ${attemptsLeft === 1 ? 'attempt' : 'attempts'} left.`);
+  private pairing(root: HTMLElement, attemptsLeftCount: number): void {
+    this.message(root, t('pairing_title'), `${t('pairing_checkName')} ${attemptsLeft(attemptsLeftCount)}`);
     const form = el('form');
-    const label = el('label', 'Code');
+    const label = el('label', t('pairing_codeLabel'));
     const input = el('input');
     input.name = 'code';
     input.inputMode = 'numeric';
@@ -386,10 +548,23 @@ export class Popup {
     input.pattern = '[0-9]{6}';
     input.required = true;
     input.spellcheck = false;
+    input.dataset.focus = 'code';
+    if (this.notice?.urgent === true) {
+      // the error above (a wrong code) belongs to this field, and the focus goes back to it
+      input.setAttribute('aria-invalid', 'true');
+      this.pendingFocus = '|code';
+      const error = root.querySelector('.notice p');
+      if (error !== null) {
+        error.id = 'code-error';
+        input.setAttribute('aria-describedby', error.id);
+      }
+    }
     label.append(input);
-    const submit = el('button', 'Connect', 'primary');
+    const submit = el('button', t('pairing_submit'), 'primary');
     submit.type = 'submit';
-    form.append(label, submit, button('Cancel', () => void this.run({ type: 'pair-cancel' })));
+    submit.dataset.focus = 'pair-submit';
+    form.append(label, submit, button(t('common_cancel'), () => void this.run({ type: 'pair-cancel' }), 'secondary',
+      'pair-cancel'));
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       const code = input.value.trim();
@@ -404,15 +579,13 @@ export class Popup {
   private ready(root: HTMLElement, view: Extract<View, { kind: 'ready' }>): void {
     const page = view.page;
     if (view.pageProblem !== null || page === null) {
-      this.message(root, view.pageProblem === 'origin-mismatch'
-        ? 'This page is sandboxed or has just changed. Nothing can be filled here.'
-        : 'Hatchlock fills only on http and https pages.');
+      this.message(root, this.pageProblemText(view.pageProblem));
       return;
     }
     root.append(el('p', displayHost(page.host) + (page.port === (page.scheme === 'https' ? 443 : 80) ? ''
       : `:${page.port}`), 'host'));
     if (page.scheme === 'http') {
-      root.append(el('p', 'This page is not encrypted (http). Only logins saved for http are offered.', 'warning'));
+      root.append(el('p', t('ready_http'), 'warning'));
     }
     const any = view.vaults.some((v) => v.candidates.length > 0);
     const lookalikes = any ? [] : lookalikesOf(view.vaults);
@@ -421,22 +594,24 @@ export class Popup {
     }
     if (view.lookupProblem !== null) {
       const box = el('div', undefined, 'notice');
-      box.append(el('p', view.lookupProblem === 'CONFIRM_IN_APP'
-        ? 'Hatchlock asks you to allow more lookups in the app.' : messageOf(view.lookupProblem)));
+      box.append(el('p', view.lookupProblem === 'CONFIRM_IN_APP' ? t('ready_lookupMoreInApp')
+        : messageOf(view.lookupProblem)));
       if (view.lookupProblem === 'CONFIRM_IN_APP') {
-        box.append(button('Open Hatchlock', () => void this.run({ type: 'open-app' })));
+        box.append(button(t('popup_openHatchlock'), () => void this.run({ type: 'open-app' }), 'secondary',
+          'lookup-open-app'));
       }
       root.append(box);
     }
     if (view.locked > 0) {
-      root.append(el('p', `${view.locked} ${view.locked === 1 ? 'vault is' : 'vaults are'} locked.`, 'muted'));
+      root.append(el('p', view.locked === 1 ? t('ready_lockedOne') : t('ready_lockedOther', { count: view.locked }),
+        'muted'));
     }
     if (view.noAccess > 0) {
-      root.append(el('p', `${view.noAccess} open ${view.noAccess === 1 ? 'vault has' : 'vaults have'} no browser `
-        + 'access.', 'muted'));
+      root.append(el('p', view.noAccess === 1 ? t('ready_noAccessOne')
+        : t('ready_noAccessOther', { count: view.noAccess }), 'muted'));
     }
     if (!any && lookalikes.length === 0 && view.lookupProblem === null) {
-      root.append(el('p', `No logins for ${displayHost(page.host)}.`, 'muted'));
+      root.append(el('p', t('ready_noLogins', { host: displayHost(page.host) }), 'muted'));
     }
     for (const vault of view.vaults) {
       if (vault.candidates.length > 0) {
@@ -445,22 +620,25 @@ export class Popup {
     }
   }
 
+  private lookalikeTexts(lookalike: LookalikeView, pageHost: string): [string, string] {
+    const site = displayHost(lookalike.host);
+    return [t('lookalike_title', { site }), t('lookalike_detail', { page: displayHost(pageHost), site })];
+  }
+
   /**
    * What the popup says on a page that resembles a saved site (concept 6.4), with both hosts and the punycode of
-   * an A-label host, so the difference is visible. A strong resemblance is a warning (an alert); a weak one, which
-   * may be a sister site, a calm notice. Nothing to fill and no button.
+   * an A-label host, so the difference is visible. A strong resemblance is a warning (announced as an alert); a
+   * weak one, which may be a sister site, a calm notice. Nothing to fill and no button.
    */
   private lookalike(root: HTMLElement, lookalike: LookalikeView, pageHost: string): void {
-    const site = displayHost(lookalike.host);
     if (lookalike.kind === 'weak') {
-      root.append(el('p', `You saved a login for ${site}, not for this site.`, 'notice lookalike-weak'));
+      root.append(el('p', t('lookalike_weak', { site: displayHost(lookalike.host) }), 'notice lookalike-weak'));
       return;
     }
+    const [title, detail] = this.lookalikeTexts(lookalike, pageHost);
     const box = el('div', undefined, 'lookalike');
-    box.setAttribute('role', 'alert');
-    box.append(el('p', `This is not ${site}.`, 'lookalike-title'));
-    box.append(el('p', `You saved a login for ${site}; this page is ${displayHost(pageHost)}. `
-      + 'Hatchlock fills nothing here. If you want that site, type its address yourself.'));
+    box.append(el('p', title, 'lookalike-title'));
+    box.append(el('p', detail));
     root.append(box);
   }
 
@@ -476,10 +654,11 @@ export class Popup {
       section.append(this.list(exact, pageHost));
     }
     if (site.length > 0) {
-      section.append(el('h3', 'Other addresses of this site'), this.list(site, pageHost));
+      // a sub-heading of the vault's heading, or the first heading level below the popup's title (no skipped level)
+      section.append(el(named ? 'h3' : 'h2', t('vault_otherAddresses'), 'subheading'), this.list(site, pageHost));
     }
     if (vault.truncated) {
-      section.append(el('p', 'More logins match than fit here.', 'muted'));
+      section.append(el('p', t('vault_truncated'), 'muted'));
     }
     root.append(section);
   }
@@ -494,44 +673,59 @@ export class Popup {
 
   private item(c: CandidateView, pageHost: string): HTMLLIElement {
     const li = el('li');
-    li.append(el('span', c.title === '' ? '(no title)' : c.title, 'entry-title'));
+    li.dataset.key = `${c.instance}:${c.ref}`;
+    // the buttons of an item are described by its title and username: "Fill" alone does not say which login
+    const id = `entry-${++this.entryIds}`;
+    const title = el('span', c.title === '' ? t('entry_noTitle') : c.title, 'entry-title');
+    title.id = `${id}-title`;
+    li.append(title);
+    let describedBy = title.id;
     if (c.username !== '') {
-      li.append(el('span', c.username, 'entry-user'));
+      const user = el('span', c.username, 'entry-user');
+      user.id = `${id}-user`;
+      li.append(user);
+      describedBy += ` ${user.id}`;
     }
     if (c.matchedHost !== pageHost) {
-      li.append(el('span', `from ${displayHost(c.matchedHost)}`, 'entry-host'));
+      li.append(el('span', t('entry_from', { host: displayHost(c.matchedHost) }), 'entry-host'));
     }
     if (c.reprompt) {
-      li.append(el('span', 'Protected', 'badge'));
+      li.append(el('span', t('entry_protected'), 'badge'));
     }
     if (this.confirming === c) {
       const box = el('div', undefined, 'confirm');
-      box.append(el('p', `Fill the login of ${displayHost(c.matchedHost)} into ${displayHost(pageHost)}?`));
+      const question = el('p', t('confirm_fill', { from: displayHost(c.matchedHost), to: displayHost(pageHost) }));
+      question.id = `${id}-confirm`;
+      box.append(question);
       box.append(
-        this.guardedButton('Fill', () => {
+        this.guardedButton(t('action_fill'), () => {
           this.confirming = null;
           void this.run({ type: 'fill', instance: c.instance, ref: c.ref, confirmed: true });
-        }, 'primary'),
-        button('Cancel', () => {
+        }, 'primary', 'confirm-fill', question.id),
+        button(t('common_cancel'), () => {
           this.confirming = null;
+          this.pendingFocus = `${li.dataset.key ?? ''}|fill`;
           this.render();
-        }));
+        }, 'secondary', 'confirm-cancel'));
       li.append(box);
       return li;
     }
     const actions = el('div', undefined, 'actions');
-    actions.append(this.guardedButton('Fill', () => {
+    actions.append(this.guardedButton(t('action_fill'), () => {
       if (c.match === 'site') {
         this.confirming = c; // a site match needs a second click on a confirmation naming both hosts
+        this.pendingFocus = `${li.dataset.key ?? ''}|confirm-fill`;
         this.render();
         return;
       }
       void this.run({ type: 'fill', instance: c.instance, ref: c.ref, confirmed: false });
-    }, 'primary'));
+    }, 'primary', 'fill', describedBy));
     if (c.hasTotp) {
       actions.append(
-        this.guardedButton('Fill code', () => void this.run({ type: 'fill-code', instance: c.instance, ref: c.ref })),
-        this.guardedButton('Copy code', () => void this.run({ type: 'copy-code', instance: c.instance, ref: c.ref })));
+        this.guardedButton(t('action_fillCode'), () => void this.run({ type: 'fill-code', instance: c.instance,
+          ref: c.ref }), undefined, 'fill-code', describedBy),
+        this.guardedButton(t('action_copyCode'), () => void this.run({ type: 'copy-code', instance: c.instance,
+          ref: c.ref }), undefined, 'copy-code', describedBy));
     }
     li.append(actions);
     return li;
@@ -540,20 +734,24 @@ export class Popup {
   private footer(root: HTMLElement): void {
     const footer = el('footer');
     if (this.confirmingDisconnect) {
-      footer.append(el('p', 'Disconnect this browser from Hatchlock? You will need a new code to connect again.'),
-        this.guardedButton('Disconnect', () => {
+      const question = el('p', t('disconnect_confirm'));
+      question.id = 'disconnect-question';
+      footer.append(question,
+        this.guardedButton(t('action_disconnect'), () => {
           this.confirmingDisconnect = false;
           void this.run({ type: 'disconnect' });
-        }, 'danger'),
-        button('Cancel', () => {
+        }, 'danger', 'disconnect-yes', question.id),
+        button(t('common_cancel'), () => {
           this.confirmingDisconnect = false;
+          this.pendingFocus = '|disconnect';
           this.render();
-        }));
+        }, 'secondary', 'disconnect-cancel'));
     } else {
-      footer.append(this.guardedButton('Disconnect this browser', () => {
+      footer.append(this.guardedButton(t('action_disconnectBrowser'), () => {
         this.confirmingDisconnect = true;
+        this.pendingFocus = '|disconnect-yes';
         this.render();
-      }, 'link'));
+      }, 'link', 'disconnect'));
     }
     root.append(footer);
   }

@@ -1,5 +1,6 @@
 import type { Request, Response } from '../shared/messages';
 import { TARGET, extensionApi } from '../shared/env';
+import { t, uiLanguage } from '../shared/i18n';
 import { OptionsPage } from './app';
 
 /** Firefox (137 and later) opens its shortcut settings for the extension; Chromium has no such call. */
@@ -13,6 +14,8 @@ function main(): void {
   if (root === null) {
     return;
   }
+  document.documentElement.lang = uiLanguage();
+  document.title = t('options_title');
   const commands = api.commands as typeof api.commands & ShortcutCommands;
   let openShortcuts: (() => Promise<void>) | null;
   if (TARGET === 'firefox') {

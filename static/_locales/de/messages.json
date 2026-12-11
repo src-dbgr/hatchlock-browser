@@ -1,0 +1,467 @@
+{
+  "locale": {
+    "message": "de"
+  },
+  "extName": {
+    "message": "Hatchlock"
+  },
+  "extDescription": {
+    "message": "Füllt Logins aus der Hatchlock-App auf Ihrem Computer in die aktuelle Seite ein, auf Ihren Klick. Ohne Cloud, ohne Netzwerk."
+  },
+  "commandOpen": {
+    "message": "Hatchlock öffnen"
+  },
+  "common_cancel": {
+    "message": "Abbrechen"
+  },
+  "popup_settings": {
+    "message": "Einstellungen"
+  },
+  "popup_connecting": {
+    "message": "Verbindung zu Hatchlock wird hergestellt…"
+  },
+  "popup_openHatchlock": {
+    "message": "Hatchlock öffnen"
+  },
+  "popup_openSettings": {
+    "message": "Einstellungen öffnen"
+  },
+  "popup_noBackground": {
+    "message": "Die Erweiterung konnte ihren Hintergrundprozess nicht erreichen. Schliessen Sie das Popup und öffnen Sie es erneut."
+  },
+  "popup_start": {
+    "message": "Hatchlock starten"
+  },
+  "popup_connect": {
+    "message": "Mit Hatchlock koppeln"
+  },
+  "popup_connectAgain": {
+    "message": "Erneut koppeln"
+  },
+  "popup_forget": {
+    "message": "Vergessen"
+  },
+  "popup_tryAgain": {
+    "message": "Erneut versuchen"
+  },
+  "err_confirmInApp": {
+    "message": "Bestätigen Sie dies in der Hatchlock-App und klicken Sie dann erneut."
+  },
+  "err_reprompt": {
+    "message": "Dieses Login ist geschützt: Bestätigen Sie es mit Ihrem Master-Passwort in der Hatchlock-App und klicken Sie dann erneut."
+  },
+  "err_rateLimited": {
+    "message": "Zu viele Anfragen auf einmal. Warten Sie einen Moment und versuchen Sie es dann erneut."
+  },
+  "err_formHidden": {
+    "message": "Das Anmeldeformular ist auf dieser Seite verborgen oder verdeckt."
+  },
+  "err_noForm": {
+    "message": "Kein Anmeldeformular gefunden. Klicken Sie zuerst in das Feld für den Benutzernamen und öffnen Sie Hatchlock dann erneut."
+  },
+  "err_noCodeField": {
+    "message": "Kein Feld für einen Einmalcode gefunden. Klicken Sie zuerst in das Codefeld und öffnen Sie Hatchlock dann erneut."
+  },
+  "err_pageChanged": {
+    "message": "Die Seite hat sich geändert. Öffnen Sie Hatchlock erneut."
+  },
+  "err_notFound": {
+    "message": "Dieses Login wurde in Hatchlock geändert. Öffnen Sie Hatchlock erneut."
+  },
+  "err_noPassword": {
+    "message": "Dieses Login hat kein Passwort."
+  },
+  "err_noTotp": {
+    "message": "Dieses Login hat keinen Einmalcode."
+  },
+  "err_wrongCode": {
+    "message": "Falscher Code."
+  },
+  "attemptsLeftOne": {
+    "message": "Noch 1 Versuch."
+  },
+  "attemptsLeftOther": {
+    "message": "Noch $COUNT$ Versuche.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "err_pairingFailed": {
+    "message": "Die Kopplung ist nach drei falschen Codes gescheitert. Beginnen Sie von vorn."
+  },
+  "err_noPendingPairing": {
+    "message": "Der Code ist abgelaufen. Beginnen Sie von vorn."
+  },
+  "err_pairingBusy": {
+    "message": "Gerade wird ein anderer Browser gekoppelt. Versuchen Sie es in zwei Minuten erneut."
+  },
+  "err_notInstalled": {
+    "message": "Dieses Hatchlock ist nicht als Paket installiert. Starten Sie es selbst."
+  },
+  "err_startFailed": {
+    "message": "Hatchlock konnte nicht aus dem Browser gestartet werden. Starten Sie es selbst (unter Windows über das Startmenü)."
+  },
+  "err_memoryLow": {
+    "message": "Hatchlock hat zu wenig Arbeitsspeicher. Starten Sie Hatchlock neu."
+  },
+  "err_fillLoginsOff": {
+    "message": "Das Ausfüllen von Logins ist in den Einstellungen dieser Erweiterung ausgeschaltet."
+  },
+  "err_fillCodesOff": {
+    "message": "Das Ausfüllen von Einmalcodes ist in den Einstellungen dieser Erweiterung ausgeschaltet."
+  },
+  "err_unknown": {
+    "message": "Hatchlock konnte dies nicht ausführen ($CODE$).",
+    "placeholders": {
+      "code": {
+        "content": "$1"
+      }
+    }
+  },
+  "notice_disconnectedLocally": {
+    "message": "Dieser Browser hat seine Verbindung vergessen. Hatchlock konnte nicht benachrichtigt werden: Entfernen Sie die Kopplung dort (Einstellungen, Browser)."
+  },
+  "notice_copied": {
+    "message": "Hatchlock hat den Code kopiert. Die Zwischenablage wird nach 20 Sekunden geleert."
+  },
+  "notice_started": {
+    "message": "Hatchlock wird gestartet. Entsperren Sie es in seinem Tab und öffnen Sie dann dieses Popup erneut."
+  },
+  "notice_opened": {
+    "message": "Hatchlock hat sein Fenster in Ihrem Browser geöffnet."
+  },
+  "notice_disconnected": {
+    "message": "Die Kopplung dieses Browsers mit Hatchlock ist aufgehoben."
+  },
+  "notice_forgotten": {
+    "message": "Dieser Browser hat seine Verbindung zu Hatchlock vergessen."
+  },
+  "view_noHost": {
+    "message": "Die Browser-Verbindung von Hatchlock ist nicht eingerichtet."
+  },
+  "view_noHostDetail": {
+    "message": "Öffnen Sie in Hatchlock Einstellungen, Browser, «Browser einrichten» (oder führen Sie «hatch browser setup» aus) und öffnen Sie dann dieses Popup erneut."
+  },
+  "view_hostFailed": {
+    "message": "Die Verbindung zu Hatchlock wurde beendet."
+  },
+  "view_hostFailedDetail": {
+    "message": "Hatchlock muss an einem Ort installiert sein, den nur Sie ändern können. Führen Sie «Browser einrichten» in Hatchlock erneut aus."
+  },
+  "view_notRunning": {
+    "message": "Hatchlock läuft nicht."
+  },
+  "view_locked": {
+    "message": "Hatchlock ist gesperrt."
+  },
+  "view_lockedDetail": {
+    "message": "Entsperren Sie es im Hatchlock-Tab. Diese Erweiterung fragt nie nach Ihrem Master-Passwort."
+  },
+  "view_unpaired": {
+    "message": "Koppeln Sie diesen Browser mit Hatchlock."
+  },
+  "view_unpairedDetail": {
+    "message": "Hatchlock zeigt einen 6-stelligen Code an. Sie geben ihn hier ein; die Kopplung gilt für alle Tresore auf diesem Computer."
+  },
+  "view_revoked": {
+    "message": "Dieser Browser ist nicht mehr mit Hatchlock gekoppelt."
+  },
+  "view_rogue": {
+    "message": "Das ist nicht Ihr Hatchlock."
+  },
+  "view_rogueDetail": {
+    "message": "Das Programm, das geantwortet hat, besitzt die Kopplung dieses Browsers nicht. Ihm wurde nichts gesendet."
+  },
+  "view_noAccess": {
+    "message": "Für den geöffneten Tresor ist «Kein Browser-Zugriff» eingeschaltet."
+  },
+  "view_noAccessDetail": {
+    "message": "Hatchlock beantwortet für ihn keine Anfragen des Browsers. Ändern Sie das in den Einstellungen des Tresors in Hatchlock."
+  },
+  "pairing_title": {
+    "message": "Geben Sie den Code ein, den Hatchlock anzeigt."
+  },
+  "pairing_checkName": {
+    "message": "Prüfen Sie, dass Hatchlock diesen Browser nennt."
+  },
+  "pairing_codeLabel": {
+    "message": "Code"
+  },
+  "pairing_submit": {
+    "message": "Koppeln"
+  },
+  "ready_originMismatch": {
+    "message": "Diese Seite läuft in einer Sandbox oder hat sich gerade geändert. Hier kann nichts ausgefüllt werden."
+  },
+  "ready_onlyHttp": {
+    "message": "Hatchlock füllt nur auf http- und https-Seiten aus."
+  },
+  "ready_http": {
+    "message": "Diese Seite ist nicht verschlüsselt (http). Es werden nur Logins angeboten, die für http gespeichert sind."
+  },
+  "ready_lookupMoreInApp": {
+    "message": "Hatchlock bittet Sie, in der App weitere Abfragen zu erlauben."
+  },
+  "ready_lockedOne": {
+    "message": "1 Tresor ist gesperrt."
+  },
+  "ready_lockedOther": {
+    "message": "$COUNT$ Tresore sind gesperrt.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_noAccessOne": {
+    "message": "1 geöffneter Tresor hat keinen Browser-Zugriff."
+  },
+  "ready_noAccessOther": {
+    "message": "$COUNT$ geöffnete Tresore haben keinen Browser-Zugriff.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_noLogins": {
+    "message": "Keine Logins für $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_loginsOne": {
+    "message": "1 Login für $HOST$.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_loginsOther": {
+    "message": "$COUNT$ Logins für $HOST$.",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      },
+      "host": {
+        "content": "$2"
+      }
+    }
+  },
+  "lookalike_weak": {
+    "message": "Sie haben ein Login für $SITE$ gespeichert, nicht für diese Website.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookalike_title": {
+    "message": "Das ist nicht $SITE$.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "lookalike_detail": {
+    "message": "Sie haben ein Login für $SITE$ gespeichert; diese Seite ist $PAGE$. Hatchlock füllt hier nichts aus. Wenn Sie zu $SITE$ möchten, geben Sie die Adresse selbst ein.",
+    "placeholders": {
+      "page": {
+        "content": "$1"
+      },
+      "site": {
+        "content": "$2"
+      }
+    }
+  },
+  "vault_otherAddresses": {
+    "message": "Andere Adressen dieser Website"
+  },
+  "vault_truncated": {
+    "message": "Es passen mehr Logins, als hier angezeigt werden können."
+  },
+  "entry_noTitle": {
+    "message": "(ohne Titel)"
+  },
+  "entry_from": {
+    "message": "von $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "entry_protected": {
+    "message": "Geschützt"
+  },
+  "confirm_fill": {
+    "message": "Das Login von $FROM$ in $TO$ ausfüllen?",
+    "placeholders": {
+      "from": {
+        "content": "$1"
+      },
+      "to": {
+        "content": "$2"
+      }
+    }
+  },
+  "action_fill": {
+    "message": "Ausfüllen"
+  },
+  "action_fillCode": {
+    "message": "Code ausfüllen"
+  },
+  "action_copyCode": {
+    "message": "Code kopieren"
+  },
+  "action_disconnect": {
+    "message": "Kopplung aufheben"
+  },
+  "action_disconnectBrowser": {
+    "message": "Kopplung dieses Browsers aufheben"
+  },
+  "disconnect_confirm": {
+    "message": "Kopplung dieses Browsers mit Hatchlock aufheben? Um ihn wieder zu koppeln, brauchen Sie einen neuen Code."
+  },
+  "guard_wait": {
+    "message": "Gleich verfügbar: Hatchlock wartet kurz, nachdem die Liste erschienen ist, damit ein Klick, der der Seite galt, nicht hier landet."
+  },
+  "options_title": {
+    "message": "Hatchlock-Einstellungen"
+  },
+  "options_loading": {
+    "message": "Wird geladen…"
+  },
+  "options_saved": {
+    "message": "Gespeichert."
+  },
+  "options_saveFailed": {
+    "message": "Die Einstellungen konnten nicht gespeichert werden."
+  },
+  "options_filling": {
+    "message": "Ausfüllen"
+  },
+  "options_inside": {
+    "message": "In der Seite"
+  },
+  "options_later": {
+    "message": "Später verfügbar"
+  },
+  "options_laterNote": {
+    "message": "Diese Funktionen sind in dieser Version noch nicht enthalten. Ihre Wahl wird jetzt gespeichert und gilt, sobald sie verfügbar sind."
+  },
+  "switch_fillLogins": {
+    "message": "Logins ausfüllen"
+  },
+  "switch_fillLoginsHint": {
+    "message": "«Ausfüllen» schreibt den Benutzernamen und das Passwort eines Logins in die Seite, wenn Sie es im Popup anklicken."
+  },
+  "switch_fillCodes": {
+    "message": "Einmalcodes ausfüllen"
+  },
+  "switch_fillCodesHint": {
+    "message": "«Code ausfüllen» schreibt den aktuellen Einmalcode in das Codefeld der Seite. «Code kopieren» ist davon nicht betroffen."
+  },
+  "switch_inlineMenu": {
+    "message": "Menü in der Seite"
+  },
+  "switch_inlineMenuHint": {
+    "message": "Eine kleine Hatchlock-Schaltfläche neben dem Login-Feld, in das Sie klicken. Die Schaltfläche füllt nie etwas aus: Sie öffnet Hatchlock (das Popup oder ein kleines Hatchlock-Fenster), wo Sie das Login wählen. Beim Einschalten bittet Hatchlock den Browser um die Berechtigung, auf die von Ihnen besuchten Websites zuzugreifen (http und https), weil die Schaltfläche in deren Seiten eingefügt werden muss; Hatchlock liest dort nichts anderes. Beim Ausschalten wird diese Berechtigung zurückgegeben. Die Schaltfläche erscheint in Seiten, die Sie nach dem Einschalten öffnen oder neu laden."
+  },
+  "switch_copyCodeAfterFill": {
+    "message": "Einmalcode nach dem Ausfüllen eines Logins kopieren"
+  },
+  "switch_copyCodeAfterFillHint": {
+    "message": "Hatchlock kopiert nach dem Ausfüllen den Einmalcode des Logins in die Zwischenablage."
+  },
+  "switch_cards": {
+    "message": "Karten"
+  },
+  "switch_cardsHint": {
+    "message": "Zahlungskarten für Kartenformulare anbieten."
+  },
+  "switch_identities": {
+    "message": "Identitäten"
+  },
+  "switch_identitiesHint": {
+    "message": "Namen und Adressen für Adressformulare anbieten."
+  },
+  "inline_denied": {
+    "message": "Der Browser hat die Berechtigung für den Zugriff auf Websites nicht erteilt; das Menü in der Seite bleibt deshalb ausgeschaltet."
+  },
+  "inline_removed": {
+    "message": "Das Menü in der Seite ist ausgeschaltet: Hatchlock hat keine Berechtigung mehr für den Zugriff auf Websites (sie wurde in den Erweiterungseinstellungen des Browsers entfernt). Schalten Sie das Menü ein, um sie erneut zu erteilen."
+  },
+  "inline_keys": {
+    "message": "Im Login-Feld führt Alt+Pfeil nach unten zur Schaltfläche, Escape blendet sie aus. Das Tastenkürzel unten öffnet Hatchlock auch ohne sie."
+  },
+  "inline_buttonLabel": {
+    "message": "Hatchlock: Login zum Ausfüllen wählen"
+  },
+  "appearance_title": {
+    "message": "Darstellung"
+  },
+  "theme_auto": {
+    "message": "Automatisch (wie das System)"
+  },
+  "theme_dark": {
+    "message": "Dunkel"
+  },
+  "theme_light": {
+    "message": "Hell"
+  },
+  "appearance_note": {
+    "message": "Gilt für das Popup und für diese Seite."
+  },
+  "shortcut_title": {
+    "message": "Tastenkürzel"
+  },
+  "shortcut_unknown": {
+    "message": "Der Browser hat das Tastenkürzel nicht gemeldet."
+  },
+  "shortcut_none": {
+    "message": "Hatchlock öffnen: kein Tastenkürzel festgelegt."
+  },
+  "shortcut_label": {
+    "message": "Hatchlock öffnen:"
+  },
+  "shortcut_onlyOpens": {
+    "message": "Das Tastenkürzel öffnet nur das Popup; es füllt nie etwas aus."
+  },
+  "shortcut_howFirefox": {
+    "message": "So ändern Sie es: Öffnen Sie «Add-ons und Themes» (about:addons), klicken Sie auf das Zahnrad und dann auf «Tastenkombinationen für Erweiterungen verwalten»."
+  },
+  "shortcut_howChrome": {
+    "message": "So ändern Sie es: Öffnen Sie chrome://extensions/shortcuts (in Edge edge://extensions/shortcuts) in der Adressleiste und legen Sie das Tastenkürzel für Hatchlock fest."
+  },
+  "shortcut_change": {
+    "message": "Tastenkürzel ändern"
+  },
+  "shortcut_failed": {
+    "message": "Der Browser hat seine Einstellungen für Tastenkürzel nicht geöffnet. Folgen Sie den Schritten oben."
+  },
+  "connection_title": {
+    "message": "Verbindung"
+  },
+  "connection_explain": {
+    "message": "Das Aufheben der Kopplung löscht den Schlüssel dieses Browsers und weist Hatchlock an, die Kopplung zu entfernen. Um wieder zu koppeln, brauchen Sie einen neuen Code."
+  },
+  "connection_confirm": {
+    "message": "Kopplung dieses Browsers mit Hatchlock aufheben?"
+  },
+  "options_disconnectedLocally": {
+    "message": "Dieser Browser hat seine Verbindung vergessen. Falls er gekoppelt war, konnte Hatchlock nicht benachrichtigt werden: Entfernen Sie die Kopplung dort (Einstellungen, Browser)."
+  },
+  "options_disconnectFailed": {
+    "message": "Das Aufheben der Kopplung ist fehlgeschlagen. Versuchen Sie es im Popup erneut."
+  },
+  "options_noBackground": {
+    "message": "Die Erweiterung konnte ihren Hintergrundprozess nicht erreichen. Laden Sie diese Seite neu und versuchen Sie es erneut."
+  }
+}
