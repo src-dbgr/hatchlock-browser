@@ -38,7 +38,8 @@ section "Browser bridge" (the protocol).
   the popup cannot open), showing the logins for that page; you choose one there as usual. From the
   field, `Alt+Down` moves to the button (`Enter` or `Space` then opens Hatchlock) and `Escape`
   hides it. No button inside frames, on pages that are not `http`/`https`, or on sandboxed
-  pages.
+  pages; in Firefox also none on very large pages (more than 20,000 elements), where the search
+  for covering elements described below would take too long (use the toolbar button there).
 * **Settings page** (the *Settings* link in the popup, or the extension's *Options*/*Preferences* in the
   browser's extension manager; it opens in a tab). Saved in this browser profile only (`storage.local`), never
   a secret:
@@ -151,7 +152,9 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
     element (popover, modal dialog, fullscreen element, open select picker) over it or painting a backdrop, and,
     in Chromium, reported visible by IntersectionObserver v2. Without it (Firefox), at show and at the click the
     shadow trees of the page (closed ones through the browser's extension API) are searched for top-layer
-    elements too; a page with more than 20,000 elements counts as covered.
+    elements too, at show, at the click and every 250 ms while the button is shown; every shadow root found gets
+    capture listeners for `toggle` and `close`, which restart the display time as for the document. A page with
+    more than 20,000 elements counts as covered, so it gets no button in Firefox.
   * A `MutationObserver` watches the host, `html`, `body` and every element's `style`, `class`, `hidden`, `open`,
     `popover` and `inert`; popover toggles, scrolling and resizing are watched too. Any change to the host that
     is not ours (an attribute, a style, `hidePopover`, removal) takes the button away until the field is focused
@@ -174,12 +177,14 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
     minutes idle at most), ending when the window closes or another window opens for the same tab; and its `view`
     only for the tab named in the token's expectation. One window per tab, at most four (the oldest is closed);
     a window for another tab leaves the first one open. Chrome keeps these expectations in `storage.session`
-    (readable only by the extension's own pages and background), so a restarted service worker still knows an
-    open window; Firefox keeps them in memory (if its background is restarted, an open window stops working and
+    (readable only by the extension's own pages and background; the extended idle time is written through at
+    most once a minute), so a restarted service worker still knows an open window; an expired expectation is
+    refused, but the window is never closed for it; Firefox keeps them in memory (if its background is restarted, an open window stops working and
     has to be opened again). The fill then goes into that tab, as for the toolbar popup.
   * In the popup and in that window, *Fill*, *Fill code*, *Copy code* and *Disconnect* are disabled (and
     ignore clicks) until the list has been shown, with the window focused, for 600 ms; the time restarts on
-    every re-render and when the window gets the focus back. A page that opens Hatchlock just before you click
+    every re-render, when the window gets the focus back, and on every pointer press or key press while the
+    buttons are still disabled (clicking on and on never gets through). A page that opens Hatchlock just before you click
     cannot have that click land on *Fill*.
   * Each UI (the toolbar popup, each window) keeps its own view and candidates in the background, so a *Fill*
     always acts on the tab that UI showed.

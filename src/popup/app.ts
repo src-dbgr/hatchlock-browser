@@ -117,6 +117,8 @@ export interface ActionGuard {
   later(fn: () => void, ms: number): void;
   /** Reports the popup window gaining (true) and losing (false) the focus. */
   watchFocus(fn: (focused: boolean) => void): void;
+  /** Reports every pointerdown and keydown in the popup (capture phase). */
+  watchInput(fn: () => void): void;
 }
 
 /** The popup's delay before Fill and the other page actions take clicks. */
@@ -149,6 +151,12 @@ export class Popup {
   async start(): Promise<void> {
     this.options.guard.watchFocus((focused) => {
       this.arm(focused);
+    });
+    // input while the actions are still disabled restarts the time: clicking on and on never gets through
+    this.options.guard.watchInput(() => {
+      if (!this.armed()) {
+        this.arm(true);
+      }
     });
     this.render();
     await this.reload();

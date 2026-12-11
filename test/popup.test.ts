@@ -28,7 +28,8 @@ async function open(view: View): Promise<void> {
   document.body.innerHTML = '<main id="app"></main>';
   const popup = new Popup({ root: document.getElementById('app')!, tabId: 3, close, openSettings,
     // no delay here; the guard's own tests are in 'the action guard'
-    guard: { delayMs: 0, now: () => 0, focused: () => true, later: () => undefined, watchFocus: () => undefined },
+    guard: { delayMs: 0, now: () => 0, focused: () => true, later: () => undefined, watchFocus: () => undefined,
+      watchInput: () => undefined },
     send: async (request) => {
       requests.push(request);
       return answer(request);
@@ -284,6 +285,7 @@ describe('the action guard (click timing)', () => {
   let focused: boolean;
   let timers: { at: number; fn: () => void }[];
   let focus: (f: boolean) => void;
+  let input: () => void;
 
   async function openGuarded(view: View): Promise<void> {
     now = 1000;
@@ -299,6 +301,9 @@ describe('the action guard (click timing)', () => {
             focused = f;
             fn(f);
           };
+        },
+        watchInput: (fn) => {
+          input = fn;
         } },
       send: async (request) => {
         requests.push(request);
@@ -365,6 +370,22 @@ describe('the action guard (click timing)', () => {
     advance(600);
     fireEvent.click(fill());
     expect(fills()).toEqual([{ type: 'fill', instance: A, ref: 'ref-1', confirmed: true }]);
+  });
+
+  it('clicking on and on while disabled never gets through: each input restarts the time', async () => {
+    await openGuarded(readyView([candidate()]));
+    for (let i = 0; i < 10; i++) {
+      advance(400);
+      input(); // pointerdown, keydown
+      fireEvent.click(fill());
+    }
+    expect(fill().disabled).toBe(true);
+    expect(fills()).toEqual([]);
+    advance(600);
+    expect(fill().disabled).toBe(false);
+    input(); // once armed, input does not restart the time
+    fireEvent.click(fill());
+    expect(fills()).toHaveLength(1);
   });
 
   it('actions that do not touch the page are not delayed (Settings)', async () => {

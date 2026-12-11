@@ -150,6 +150,9 @@ export const WINDOW_IDLE_MS = 10 * 60_000;
 /** At most this many extension windows (one per target tab); the oldest is closed for a new one. */
 export const MAX_WINDOWS = 4;
 
+/** Extended expiry times are written to `storage.session` at most this often. */
+export const PERSIST_EVERY_MS = 60_000;
+
 /** The key in `storage.session`. */
 const SESSION_KEY = 'inlineWindows';
 
@@ -189,6 +192,7 @@ export class InlineOpener {
   private recent: { readonly at: number; readonly tabId: number }[] = [];
   private readonly expectations = new Map<string, Expectation>();
   private restored: Promise<void> | null = null;
+  private persistedAt = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly apis: InlineApis) {
   }
@@ -324,6 +328,7 @@ export class InlineOpener {
   /** Writes the opened windows' expectations to `storage.session` (where there is one). */
   private async persist(): Promise<void> {
     const session = this.apis.session;
+    this.persistedAt = this.apis.now();
     if (session === undefined) {
       return;
     }
@@ -404,7 +409,9 @@ export class InlineOpener {
       return null;
     }
     if (this.apis.now() > e.expires) {
-      this.close(e);
+      // refused, and forgotten; the window itself is left to the user (it may be one restored after a restart of
+      // the background, which must not close a window the user still has open)
+      this.expectations.delete(e.token);
       await this.persist();
       return null;
     }
@@ -417,6 +424,11 @@ export class InlineOpener {
       return null;
     }
     e.expires = this.apis.now() + WINDOW_IDLE_MS;
+    // the extended time is written through to storage.session (at most once a minute), so a restarted background
+    // does not refuse a window that is in use
+    if (this.apis.now() - this.persistedAt >= PERSIST_EVERY_MS) {
+      await this.persist();
+    }
     return `window:${e.token}`;
   }
 }

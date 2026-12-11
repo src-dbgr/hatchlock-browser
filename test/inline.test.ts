@@ -561,6 +561,71 @@ describe('the click', () => {
       }
     });
 
+  /** A login page with a page element holding a closed shadow root that the extension API reaches. */
+  function shadowPage(over: Partial<InlineEnv> = {}): ShadowRoot {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    const shadowHost = document.createElement('div');
+    document.body.append(shadowHost);
+    const closed = shadowHost.attachShadow({ mode: 'closed' });
+    (globalThis as { chrome?: unknown }).chrome = { dom: { openOrClosedShadowRoot: (e: HTMLElement) =>
+      (e === shadowHost ? closed : null) } };
+    start(over);
+    byId('pass').focus();
+    return closed;
+  }
+
+  it('a popover toggling inside a closed shadow root restarts the display time (its own listeners)', async () => {
+    try {
+      const closed = shadowPage();
+      const ours = button();
+      clock += MIN_DISPLAY_MS;
+      const far = document.createElement('div');
+      far.setAttribute('popover', 'manual');
+      closed.append(far);
+      rects.set(far, { left: 700, top: 700, width: 10, height: 10 });
+      far.showPopover();
+      far.hidePopover();
+      await settle(); // the toggle events, which do not reach the document's listeners
+      click(ours);
+      expect(sent).toEqual([]);
+      clock += MIN_DISPLAY_MS;
+      click(ours);
+      expect(sent).toHaveLength(1);
+    } finally {
+      delete (globalThis as { chrome?: unknown }).chrome;
+    }
+  });
+
+  it('while shown, the shadow trees are searched again periodically: a cover there takes the button away', () => {
+    let tick: (() => void) | null = null;
+    let stopped = 0;
+    try {
+      const closed = shadowPage({ every: (fn) => {
+        tick = fn;
+        return () => {
+          stopped++;
+        };
+      } });
+      expect(host()).not.toBeNull();
+      expect(tick).not.toBeNull();
+      tick!(); // nothing over it yet
+      expect(host()).not.toBeNull();
+      const p = menu!.placement!;
+      const cover = document.createElement('div');
+      cover.setAttribute('popover', 'manual');
+      cover.style.pointerEvents = 'none';
+      closed.append(cover);
+      rects.set(cover, { left: p.left, top: p.top, width: 30, height: 30 });
+      cover.showPopover(); // its toggle event is not dispatched yet
+      tick!();
+      expect(host()).toBeNull();
+      expect(stopped).toBe(1);
+    } finally {
+      delete (globalThis as { chrome?: unknown }).chrome;
+    }
+  });
+
   it('a page with more elements than the shadow-tree search looks at counts as covered (fails closed)', async () => {
     document.body.innerHTML = LOGIN + '<div>' + '<i></i>'.repeat(SHADOW_SCAN_LIMIT) + '</div>';
     layoutInputs();

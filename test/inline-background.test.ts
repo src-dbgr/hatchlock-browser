@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CLAIM_MS, INLINE_SCRIPT, InlineOpener, InlineRegistration, MAX_WINDOWS, OPEN_MAX_PER_MINUTE,
+import { CLAIM_MS, INLINE_SCRIPT, InlineOpener, InlineRegistration, MAX_WINDOWS, OPEN_MAX_PER_MINUTE, PERSIST_EVERY_MS,
   OPEN_MAX_PER_TAB_PER_MINUTE, WINDOW_HEIGHT, WINDOW_IDLE_MS, WINDOW_OFFSET_TOP, WINDOW_WIDTH, isFromInlineScript,
   type ContentScripts, type InlineApis, type InlineTab, type SessionArea, type WindowCreate } from '../src/background/inline';
 import { listen, perUi, type MessageRuntime, type Sender } from '../src/background/wiring';
@@ -398,6 +398,33 @@ describe('the extension window\'s gate', () => {
     again.clock.now = restarted.clock.now;
     expect(await again.opener.admit(windowSender(), view())).toBeNull();
   });
+
+  it('writes the extended time through to storage.session, so a restarted background still admits the window',
+    async () => {
+      const h = await opened();
+      expect(await h.opener.admit(windowSender(), view())).not.toBeNull();
+      h.clock.now += PERSIST_EVERY_MS + 1;
+      expect(await h.opener.admit(windowSender(), view())).not.toBeNull();
+      // long after the claim time, within the idle time of the last request
+      const restarted = harness({}, h.session);
+      restarted.clock.now = h.clock.now + WINDOW_IDLE_MS - 1;
+      expect(await restarted.opener.admit(windowSender(), view())).not.toBeNull();
+    });
+
+  it('an expectation that expired (also one restored after a restart) is refused, but the window is not closed',
+    async () => {
+      const h = await opened();
+      const restarted = harness({}, h.session);
+      restarted.clock.now = h.clock.now + CLAIM_MS + 1;
+      expect(await restarted.opener.admit(windowSender(), view())).toBeNull();
+      await Promise.resolve();
+      expect(restarted.removed).toEqual([]);
+      expect(restarted.opener.windowKeys().size).toBe(0);
+      h.clock.now += CLAIM_MS + 1;
+      expect(await h.opener.admit(windowSender(), view())).toBeNull();
+      await Promise.resolve();
+      expect(h.removed).toEqual([]);
+    });
 
   it('ignores malformed stored expectations', async () => {
     const h = harness({}, { inlineWindows: [{ token: 'short', targetTabId: 7, windowId: 50, popupTabId: 500,

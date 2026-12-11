@@ -52,6 +52,8 @@ export interface InlineEnv {
   now(): number;
   /** Whether the browser generated the event (tests replace it: jsdom cannot make a trusted event). */
   readonly isTrusted?: ((event: Event) => boolean) | undefined;
+  /** Runs `fn` every `ms` milliseconds until the returned function is called (default: the window's timers). */
+  readonly every?: ((fn: () => void, ms: number) => () => void) | undefined;
 }
 
 const LABEL = 'Hatchlock: choose a login to fill';
@@ -84,6 +86,8 @@ svg { width: 14px; height: 14px; pointer-events: none; fill: currentColor; }
 const TOP_LAYER = [':popover-open', 'dialog:modal', ':fullscreen', 'select:open'];
 /** The most elements the search for top-layer elements in shadow trees looks at (Firefox). */
 export const SHADOW_SCAN_LIMIT = 20_000;
+/** How often the shadow trees are searched again while the button is shown (Firefox). */
+export const SHADOW_RESCAN_MS = 250;
 
 /** A rectangle in viewport coordinates. */
 interface Box {
@@ -157,6 +161,10 @@ export class InlineMenu {
   private children: MutationObserver | null = null;
   private intersections: IntersectionObserver | null = null;
   private running = false;
+  /** Shadow roots that got our `toggle` and `close` listeners (the search found them). */
+  private listened: DocumentFragment[] = [];
+  private readonly listenedSet = new WeakSet<DocumentFragment>();
+  private stopRescan: (() => void) | null = null;
   private readonly hasV2: boolean;
 
   constructor(private readonly env: InlineEnv) {
@@ -191,6 +199,7 @@ export class InlineMenu {
     dom.listen(doc, 'focusout', this.onFocusOut, true);
     dom.listen(doc, 'keydown', this.onKeyDown, true);
     dom.listen(doc, 'toggle', this.onToggleElsewhere, true);
+    dom.listen(doc, 'close', this.onToggleElsewhere, true);
     dom.listen(doc, 'fullscreenchange', this.onLayout, true);
     dom.listen(doc, 'visibilitychange', this.onVisibility, true);
     dom.listen(win, 'scroll', this.onLayout, { capture: true, passive: true });
@@ -214,6 +223,12 @@ export class InlineMenu {
     dom.unlisten(doc, 'focusout', this.onFocusOut, true);
     dom.unlisten(doc, 'keydown', this.onKeyDown, true);
     dom.unlisten(doc, 'toggle', this.onToggleElsewhere, true);
+    dom.unlisten(doc, 'close', this.onToggleElsewhere, true);
+    for (const root of this.listened) {
+      dom.unlisten(root, 'toggle', this.onToggleElsewhere, true);
+      dom.unlisten(root, 'close', this.onToggleElsewhere, true);
+    }
+    this.listened = [];
     dom.unlisten(doc, 'fullscreenchange', this.onLayout, true);
     dom.unlisten(doc, 'visibilitychange', this.onVisibility, true);
     dom.unlisten(win, 'scroll', this.onLayout, { capture: true });
@@ -441,6 +456,24 @@ export class InlineMenu {
         }
       }, { trackVisibility: true, delay: 100 } as IntersectionObserverInit);
       this.intersections.observe(host);
+    } else {
+      // without IntersectionObserver v2 the shadow trees are searched again, lightly, while the button is shown:
+      // a popover opened in a shadow root whose toggle event we did not see yet still takes the button away
+      this.stopRescan = this.every(() => {
+        const h = this.host;
+        if (!this.shown || h === null || this.placed === null) {
+          return;
+        }
+        let covered: boolean;
+        try {
+          covered = this.coveredInShadowTrees(h, dom.rect(h));
+        } catch {
+          covered = true;
+        }
+        if (covered) {
+          this.hide();
+        }
+      }, SHADOW_RESCAN_MS);
     }
     this.showing = true;
     try {
@@ -452,7 +485,17 @@ export class InlineMenu {
     }
   }
 
+  private every(fn: () => void, ms: number): () => void {
+    if (this.env.every !== undefined) {
+      return this.env.every(fn, ms);
+    }
+    const id = this.env.win.setInterval(fn, ms);
+    return () => this.env.win.clearInterval(id);
+  }
+
   private hide(): void {
+    this.stopRescan?.();
+    this.stopRescan = null;
     this.mutations?.disconnect();
     this.mutations = null;
     this.children?.disconnect();
@@ -721,7 +764,8 @@ export class InlineMenu {
   /**
    * Without IntersectionObserver v2: top-layer elements inside shadow trees (open or closed, through the browser's
    * extension API), which a query of the document does not reach. At most `SHADOW_SCAN_LIMIT` elements are looked
-   * at; a page with more counts as covered (fails closed).
+   * at; a page with more counts as covered (fails closed). Every root found gets capture listeners for `toggle` and
+   * `close` (they restart the display time, as for the document).
    */
   private coveredInShadowTrees(host: HTMLElement, r: DOMRect): boolean {
     const pending: (Document | DocumentFragment)[] = [this.env.doc];
@@ -740,6 +784,13 @@ export class InlineMenu {
         if (shadow !== null) {
           roots.push(shadow);
           pending.push(shadow);
+          if (!this.listenedSet.has(shadow)) {
+            // toggle and close do not cross a shadow boundary to the document's capture listener
+            this.listenedSet.add(shadow);
+            this.listened.push(shadow);
+            dom.listen(shadow, 'toggle', this.onToggleElsewhere, true);
+            dom.listen(shadow, 'close', this.onToggleElsewhere, true);
+          }
         }
       }
     }

@@ -31,6 +31,10 @@ async function main(): Promise<void> {
         window.addEventListener('focus', () => fn(true));
         window.addEventListener('blur', () => fn(false));
       },
+      watchInput: (fn) => {
+        document.addEventListener('pointerdown', fn, true);
+        document.addEventListener('keydown', fn, true);
+      },
     },
     openSettings: () => {
       void api.runtime.openOptionsPage().finally(() => window.close());
