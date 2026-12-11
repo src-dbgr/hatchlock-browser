@@ -1,4 +1,9 @@
 node_modules/
 dist/
+coverage/
 *.zip
 .DS_Store
+# private keys never belong here (only the public development key in keys/ is committed)
+*.pem
+*.key
+*.crx
