@@ -41,7 +41,7 @@ export default tseslint.config(
   {
     // the page scripts take methods and accessors from the prototypes on purpose and call them with .call
     // (DOM clobbering, concept 7.2)
-    files: ['src/page/inject.ts'],
+    files: ['src/page/inject.ts', 'src/page/fields.ts'],
     rules: { '@typescript-eslint/unbound-method': 'off' },
   },
   {

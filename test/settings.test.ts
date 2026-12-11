@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, SETTINGS_KEY, applyTheme, loadSettings, parseSettings, saveSettings, type SettingsArea }
-  from '../src/shared/settings';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SETTINGS, INLINE_MENU_ORIGINS, SETTINGS_KEY, applyTheme, inlineMenuActive, loadSettings,
+  parseSettings, saveSettings, type SettingsArea } from '../src/shared/settings';
 
 function area(initial: Record<string, unknown> = {}): SettingsArea & { items: Record<string, unknown> } {
   const items = { ...initial };
@@ -15,14 +15,14 @@ function area(initial: Record<string, unknown> = {}): SettingsArea & { items: Re
 }
 
 describe('settings', () => {
-  it('defaults: fill logins and codes on, inline menu on, copy after fill off, cards and identities on, auto', () => {
-    expect(DEFAULT_SETTINGS).toEqual({ version: 1, fillLogins: true, fillCodes: true, inlineMenu: true,
+  it('defaults: fill logins and codes on, inline menu off, copy after fill off, cards and identities on, auto', () => {
+    expect(DEFAULT_SETTINGS).toEqual({ version: 1, fillLogins: true, fillCodes: true, inlineMenu: false,
       copyCodeAfterFill: false, cards: true, identities: true, theme: 'auto' });
     expect(Object.isFrozen(DEFAULT_SETTINGS)).toBe(true);
   });
 
   it('reads a valid object as it is', () => {
-    const stored = { version: 1, fillLogins: false, fillCodes: false, inlineMenu: false, copyCodeAfterFill: true,
+    const stored = { version: 1, fillLogins: false, fillCodes: false, inlineMenu: true, copyCodeAfterFill: true,
       cards: false, identities: false, theme: 'dark' };
     expect(parseSettings(stored)).toEqual(stored);
   });
@@ -57,6 +57,25 @@ describe('settings', () => {
     expect(await saveSettings(a, dirty)).toEqual(DEFAULT_SETTINGS);
     expect(Object.keys(a.items)).toEqual([SETTINGS_KEY]);
     expect(a.items[SETTINGS_KEY]).toEqual(DEFAULT_SETTINGS);
+  });
+});
+
+describe('inline menu in effect', () => {
+  it('only when it is on and the permission to access websites is granted', async () => {
+    const granted = { contains: vi.fn(async () => true) };
+    const missing = { contains: vi.fn(async () => false) };
+    const broken = { contains: vi.fn(() => Promise.reject(new Error('x'))) };
+    const on = { ...DEFAULT_SETTINGS, inlineMenu: true };
+    expect(await inlineMenuActive(on, granted)).toBe(true);
+    expect(granted.contains).toHaveBeenCalledWith({ origins: ['http://*/*', 'https://*/*'] });
+    expect(await inlineMenuActive(on, missing)).toBe(false);
+    expect(await inlineMenuActive(on, broken)).toBe(false);
+    expect(await inlineMenuActive(DEFAULT_SETTINGS, granted)).toBe(false);
+    expect(INLINE_MENU_ORIGINS).toEqual(['http://*/*', 'https://*/*']);
+  });
+
+  it('an existing user who never chose keeps it off (no new permission is asked for by an update)', () => {
+    expect(parseSettings({ version: 1, fillLogins: true }).inlineMenu).toBe(false);
   });
 });
 

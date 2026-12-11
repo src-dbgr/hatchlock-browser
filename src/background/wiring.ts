@@ -4,17 +4,24 @@
  */
 
 import { fillPage, probeOrigin, type FillResult } from '../page/inject';
-import { parseRequest, type Request, type Response } from '../shared/messages';
+import { parseInlineRequest, parseRequest, type InlineOpenAnswer, type InlineOpenRequest, type Request,
+  type Response } from '../shared/messages';
 import type { InjectTarget, Injector } from './controller';
 
 /** The part of a message's sender that the gate looks at. */
 export interface Sender {
   readonly id?: string | undefined;
   readonly url?: string | undefined;
-  readonly tab?: unknown;
+  /** The sending document's origin (Chrome; Firefox does not report it). */
+  readonly origin?: string | undefined;
+  readonly frameId?: number | undefined;
+  readonly tab?: { readonly id?: number | undefined; readonly windowId?: number | undefined } | undefined;
 }
 
-/** Only the extension's own popup: never a tab (a content script), another extension or a web page. */
+/**
+ * Only the extension's own toolbar popup: never a tab (a content script or an extension window, which has its own
+ * gate, `InlineRoutes.admit`), another extension or a web page.
+ */
 export function isFromPopup(sender: Sender, runtimeId: string, popupUrl: string): boolean {
   return sender.id === runtimeId && sender.tab === undefined && sender.url === popupUrl;
 }
@@ -31,39 +38,77 @@ export function isFromOptions(sender: Sender, runtimeId: string, optionsUrl: str
   return sender.id === runtimeId && sender.url === optionsUrl;
 }
 
+/** The inline menu's routes (background/inline.ts): its content script's request and its extension window. */
+export interface InlineRoutes {
+  /** Synchronous pre-check: the sender may be the inline menu's content script. */
+  isFromPage(sender: Sender): boolean;
+  open(sender: Sender, request: InlineOpenRequest): Promise<InlineOpenAnswer>;
+  /** Synchronous pre-check: the sender may be the extension window opened for the inline menu. */
+  mayBeWindow(sender: Sender): boolean;
+  /** The extension window's gate; the window then sends the popup's requests. */
+  admit(sender: Sender, request: Request): Promise<boolean>;
+}
+
 export interface MessageRuntime {
   readonly id: string;
   getURL(path: string): string;
   readonly onMessage: {
-    addListener(listener: (message: unknown, sender: Sender, sendResponse: (response: Response) => void) =>
-      boolean): void;
+    addListener(listener: (message: unknown, sender: Sender,
+      sendResponse: (response: Response | InlineOpenAnswer) => void) => boolean): void;
   };
 }
 
 /**
  * Answers the popup's requests, one at a time (views and clicks never interleave), and the options page's
- * *Disconnect*. Anything else, or anything not of a request's shape, gets no answer at all.
+ * *Disconnect*. With `inline`, also the inline menu's `inline-open` (from its content script) and the popup's
+ * requests from the extension window it opened, once `admit` let them through. Anything else, or anything not of a
+ * request's shape, gets no answer at all; a window request that `admit` refuses gets an empty answer (the decision
+ * is asynchronous).
  */
 export function listen(runtime: MessageRuntime, handle: (request: Request) => Promise<Response>,
-  afterEach: () => void = () => undefined): void {
+  afterEach: () => void = () => undefined, inline?: InlineRoutes): void {
   const popupUrl = runtime.getURL('popup.html');
   const optionsUrl = runtime.getURL('options.html');
   let chain: Promise<unknown> = Promise.resolve();
-  runtime.onMessage.addListener((message, sender, sendResponse) => {
-    const fromPopup = isFromPopup(sender, runtime.id, popupUrl);
-    if (!fromPopup && !isFromOptions(sender, runtime.id, optionsUrl)) {
-      return false;
-    }
-    const request = parseRequest(message);
-    if (request === null || (!fromPopup && !OPTIONS_REQUESTS.has(request.type))) {
-      return false;
-    }
-    const next = chain.then(() => handle(request));
+  const run = (work: () => Promise<Response>, sendResponse: (response: Response) => void): void => {
+    const next = chain.then(work);
     chain = next.catch(() => undefined);
     next.then(sendResponse, () => {
       sendResponse({ outcome: { kind: 'failed', code: 'PROTOCOL' } });
     }).finally(afterEach);
-    return true;
+  };
+  runtime.onMessage.addListener((message, sender, sendResponse) => {
+    const fromPopup = isFromPopup(sender, runtime.id, popupUrl);
+    if (fromPopup || isFromOptions(sender, runtime.id, optionsUrl)) {
+      const request = parseRequest(message);
+      if (request === null || (!fromPopup && !OPTIONS_REQUESTS.has(request.type))) {
+        return false;
+      }
+      run(() => handle(request), sendResponse);
+      return true;
+    }
+    if (inline === undefined) {
+      return false;
+    }
+    if (inline.mayBeWindow(sender)) {
+      const request = parseRequest(message);
+      if (request === null) {
+        return false;
+      }
+      run(async () => ((await inline.admit(sender, request)) ? handle(request) : {}), sendResponse);
+      return true;
+    }
+    if (inline.isFromPage(sender)) {
+      const request = parseInlineRequest(message);
+      if (request === null) {
+        return false;
+      }
+      inline.open(sender, request).then(sendResponse, () => {
+        sendResponse({ opened: null });
+      });
+      return true;
+    }
+    return false;
   });
 }
 

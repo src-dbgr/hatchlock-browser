@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { injector, isFromPopup, listen, type MessageRuntime, type Scripting, type Sender } from '../src/background/wiring';
-import type { Response } from '../src/shared/messages';
+import type { InlineOpenAnswer, Response } from '../src/shared/messages';
 
 const ID = 'mhcopiloajlhhfohjljlihddjfkhhnij';
 const POPUP = `chrome-extension://${ID}/popup.html`;
@@ -16,8 +16,9 @@ function runtime() {
       listener = l;
     } },
   };
-  const deliver = async (message: unknown, sender: Sender): Promise<{ handled: boolean; response?: Response }> => {
-    let response: Response | undefined;
+  const deliver = async (message: unknown, sender: Sender): Promise<{ handled: boolean;
+    response?: Response | InlineOpenAnswer }> => {
+    let response: Response | InlineOpenAnswer | undefined;
     await new Promise<void>((resolve) => {
       const handled = listener!(message, sender, (r) => {
         response = r;

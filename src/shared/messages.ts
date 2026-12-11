@@ -128,3 +128,51 @@ export function parseRequest(value: unknown): Request | null {
       return { type: m.type } as Request;
   }
 }
+
+// ------------------------------------------------------------------ the inline menu's one request
+
+/**
+ * Where the inline menu's button was, in screen coordinates (CSS pixels, approximate): the extension window is
+ * placed there when the browser cannot open the toolbar popup. Only a position, never anything of the page.
+ */
+export interface Anchor {
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * The only message the inline menu's content script sends: "the user clicked the Hatchlock button, open the
+ * extension's own UI". It carries no candidate, no secret and no URL; the background takes the page from the tabs
+ * API and the sender (background/inline.ts).
+ */
+export interface InlineOpenRequest {
+  readonly type: 'inline-open';
+  readonly anchor: Anchor | null;
+}
+
+/** What the background did: opened the toolbar popup, an extension window, or nothing (refused or failed). */
+export interface InlineOpenAnswer {
+  readonly opened: 'popup' | 'window' | null;
+}
+
+const COORDINATE = 100_000;
+
+/** Checks the shape of the inline menu's request; null for anything else. */
+export function parseInlineRequest(value: unknown): InlineOpenRequest | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const m = value as Record<string, unknown>;
+  if (m.type !== 'inline-open' || Object.keys(m).some((k) => k !== 'type' && k !== 'anchor')) {
+    return null;
+  }
+  if (m.anchor === null || m.anchor === undefined) {
+    return { type: 'inline-open', anchor: null };
+  }
+  if (typeof m.anchor !== 'object') {
+    return null;
+  }
+  const a = m.anchor as Record<string, unknown>;
+  const ok = (n: unknown): n is number => Number.isSafeInteger(n) && Math.abs(n as number) <= COORDINATE;
+  return ok(a.x) && ok(a.y) ? { type: 'inline-open', anchor: { x: a.x, y: a.y } } : null;
+}

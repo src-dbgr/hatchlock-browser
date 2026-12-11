@@ -27,7 +27,9 @@ export async function buildTarget(target, outdir, { key }) {
   mkdirSync(outdir, { recursive: true });
   await build({
     absWorkingDir: new URL('.', root).pathname,
-    entryPoints: { background: 'src/background/main.ts', popup: 'src/popup/main.ts', options: 'src/options/main.ts' },
+    entryPoints: { background: 'src/background/main.ts', popup: 'src/popup/main.ts', options: 'src/options/main.ts',
+      // the inline menu's content script, registered at run time only while the user has it on
+      inline: 'src/page/inline-main.ts' },
     outdir,
     bundle: true,
     format: 'iife',

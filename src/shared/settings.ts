@@ -13,7 +13,11 @@ export interface Settings {
   readonly fillLogins: boolean;
   /** *Fill code* writes the one-time code into the page. Off: the background refuses (FILL_CODES_OFF). */
   readonly fillCodes: boolean;
-  /** Stored for the inline menu inside the page; takes effect when that feature lands. */
+  /**
+   * The small Hatchlock button next to login fields (concept 7.4). Off by default: it needs the optional permission
+   * to access websites, which the options page asks for when the user turns it on. It takes effect only while that
+   * permission is granted (`inlineMenuActive`).
+   */
   readonly inlineMenu: boolean;
   /** Stored for copying the one-time code after a login was filled; takes effect when that feature lands. */
   readonly copyCodeAfterFill: boolean;
@@ -34,7 +38,7 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   version: 1,
   fillLogins: true,
   fillCodes: true,
-  inlineMenu: true,
+  inlineMenu: false,
   copyCodeAfterFill: false,
   cards: true,
   identities: true,
@@ -78,6 +82,29 @@ export function parseSettings(value: unknown): Settings {
     identities: bool('identities'),
     theme: isTheme(theme) ? theme : DEFAULT_SETTINGS.theme,
   };
+}
+
+/** The origins the inline menu needs (the manifest's `optional_host_permissions`). */
+export const INLINE_MENU_ORIGINS: readonly string[] = Object.freeze(['http://*/*', 'https://*/*']);
+
+/** The part of `permissions` the inline menu uses. */
+export interface PermissionsApi {
+  contains(permissions: { origins: string[] }): Promise<boolean>;
+  request(permissions: { origins: string[] }): Promise<boolean>;
+  remove(permissions: { origins: string[] }): Promise<boolean>;
+}
+
+/** Whether the inline menu is in effect: turned on and its permission granted. False if asking fails. */
+export async function inlineMenuActive(settings: Settings, permissions: Pick<PermissionsApi, 'contains'>):
+  Promise<boolean> {
+  if (!settings.inlineMenu) {
+    return false;
+  }
+  try {
+    return await permissions.contains({ origins: [...INLINE_MENU_ORIGINS] });
+  } catch {
+    return false;
+  }
 }
 
 /** The part of `storage.local` the settings use. */

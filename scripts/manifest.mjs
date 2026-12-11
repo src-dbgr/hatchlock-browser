@@ -1,5 +1,7 @@
 // The two manifests (Chrome/Edge and Firefox) from one description. Permissions are exactly the four of the
-// concept (7.1): no host permissions, no content scripts, no externally_connectable, no web-accessible resources.
+// concept (7.1): no host permissions at install, no content scripts in the manifest, no externally_connectable, no
+// web-accessible resources. The inline menu's access to websites is optional: asked for only when the user turns the
+// menu on in the settings, and the content script is registered at run time then (background/inline.ts).
 import { readFileSync } from 'node:fs';
 
 /** The Firefox add-on id: a GUID, so nobody can claim a readable id first (README, "Extension ids"). */
@@ -11,6 +13,9 @@ export function devKey(root) {
 }
 
 export const PERMISSIONS = ['nativeMessaging', 'activeTab', 'scripting', 'storage'];
+
+/** Asked for only when the user turns on the inline menu (options page); removed again when it is turned off. */
+export const OPTIONAL_HOST_PERMISSIONS = ['http://*/*', 'https://*/*'];
 
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; "
   + "form-action 'none'; frame-ancestors 'none'";
@@ -36,6 +41,7 @@ export function manifest(target, { version, key }) {
       default_icon: { 16: icons[16], 32: icons[32] },
     },
     permissions: [...PERMISSIONS],
+    optional_host_permissions: [...OPTIONAL_HOST_PERMISSIONS],
     // the settings page (switches, appearance, shortcut, disconnect); a tab of its own in both browsers
     options_ui: { page: 'options.html', open_in_tab: true },
     // the command only opens the popup; no command fills (concept 7.2)

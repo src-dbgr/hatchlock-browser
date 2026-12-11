@@ -31,15 +31,27 @@ section "Browser bridge" (the protocol).
     edit): "You saved a login for amazon.de, not for this site." Nothing is offered to fill there.
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
+* **Menu inside the page** (off by default; turn it on in the settings): a small Hatchlock button
+  appears inside the right edge of the login field you click into. The button **never fills** and
+  knows no login: clicking it opens Hatchlock's popup (where the browser allows an extension to
+  open it, as Chrome does) or a small Hatchlock window next to the field (Firefox, or when the
+  popup cannot open), showing the logins for that page; you choose one there as usual. From the
+  field, `Alt+Down` moves to the button (`Enter` or `Space` then opens Hatchlock) and `Escape`
+  hides it. No button inside frames, on pages that are not `http`/`https`, or on sandboxed
+  pages.
 * **Settings page** (the *Settings* link in the popup, or the extension's *Options*/*Preferences* in the
   browser's extension manager; it opens in a tab). Saved in this browser profile only (`storage.local`), never
   a secret:
   * *Fill logins* and *Fill one-time codes* (both on by default). Turned off, the background refuses the click
     (`FILL_LOGINS_OFF`, `FILL_CODES_OFF`) before it asks the app for anything, and the popup says so. *Copy code*
     is not affected.
-  * *Coming later*: *Menu inside the page* (on), *Copy the one-time code after filling a login* (off), *Cards*
-    (on), *Identities* (on). They are saved now and take effect when those features arrive; today they change
-    nothing.
+  * *Menu inside the page* (off by default). Turning it on asks the browser for the permission to access the
+    websites you visit (`http://*/*`, `https://*/*`): the button has to be added to their pages. The menu looks
+    there only at which focused field is a login field and where it is. If the browser refuses, the menu stays off; if the
+    permission is later removed in the browser's extension settings, the switch shows off and says why. Turning
+    the menu off gives the permission back. It appears in pages opened or reloaded after turning it on.
+  * *Coming later*: *Copy the one-time code after filling a login* (off), *Cards* (on), *Identities* (on). They
+    are saved now and take effect when those features arrive; today they change nothing.
   * *Appearance*: automatic (follows the system's light or dark mode, the default), dark or light, for the popup
     and the settings page.
   * *Keyboard shortcut*: shows the current shortcut and how to change it (Chrome:
@@ -48,8 +60,8 @@ section "Browser bridge" (the protocol).
   * *Disconnect this browser*, as in the popup.
 * Several running Hatchlock instances (vault folders) are supported: one connection each.
 
-Not in the MVP: an icon or menu inside the page, filling inside frames, saving logins,
-generating passwords, cards and identities (concept, section 11).
+Not yet: filling inside frames, saving logins, generating passwords, cards and identities
+(concept, section 11).
 
 ## How it talks to the app
 
@@ -75,9 +87,14 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
 
 ## Security notes
 
-* **Permissions:** exactly `nativeMessaging`, `activeTab`, `scripting`, `storage` (the settings page adds none). No host
-  permissions, no `<all_urls>`, no permanent content script, no `externally_connectable`, no
-  clipboard permission, no network access (the extension pages' CSP is `default-src 'none'`).
+* **Permissions:** exactly `nativeMessaging`, `activeTab`, `scripting`, `storage` at install (the settings page
+  adds none). No host permissions at install, no `<all_urls>`, no content script in the manifest, no
+  `externally_connectable`, no clipboard permission, no network access (the extension pages' CSP is
+  `default-src 'none'`). The only optional permission is `optional_host_permissions` `http://*/*` and
+  `https://*/*`, requested only when you turn on the menu inside the page (in that click) and removed when you
+  turn it off. Only while the menu is on **and** the permission is granted does the background register the
+  menu's content script (`scripting.registerContentScripts`: top frame only, `document_idle`); it unregisters
+  it when either ends (`storage.onChanged`, `permissions.onRemoved`).
 * **Filling:** only on your click in the popup, only into the top document. A probe reports the
   document's `self.origin` (so a sandboxed document, origin `"null"`, gets nothing), which must
   equal the origin of the tab's URL from the tabs API. The fill goes into exactly the probed
@@ -107,13 +124,51 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   element that is really below the field may be counted (the fill is refused then). The stricter
   rules can also refuse legitimate pages: a page (or another extension, such as a dark mode in
   filter mode) that sets a `filter` on `html`, or a filled label background over the field.
+* **Menu inside the page** (concept 7.4; the 2025 DOM-based extension clickjacking research made injected
+  buttons transparent, covered them, or moved them under the cursor):
+  * The content script holds no secret, never fills and never receives a candidate. Its only message is
+    `inline-open` ("open Hatchlock"), with an approximate screen position for the window; the answer says only
+    whether something opened. The fill happens in the popup or window, through the path above with all its checks.
+    It reads no storage; it listens to `storage.onChanged` only to stop when the menu is turned off.
+  * The button is in a **closed** shadow root of a host in the **top layer** (`popover="manual"`), appended to
+    `html` (no layout shift, outside the page's own tree). Its styles are `!important` rules of the shadow root,
+    from constructed style sheets (no inline style, so the page's CSP is not involved; a `<style>` element in the
+    shadow root where a browser does not let the content script adopt them), which beat any rule of the page. Content outside the top layer cannot paint over it.
+  * On every show and before acting on a click: the field passes the field checks (connected, in the viewport,
+    8x8 at least, visible, opacity 1 and no filter, clip, mask or blending up to the root, on top at its centre);
+    the button is where it was put, 22x22, `visibility: visible`, opacity 1, no transform, zoom, filter, clip, mask
+    or blending on it or on `html`, the topmost element at its centre and four corners, with no other top-layer
+    element (popover, modal dialog, fullscreen) over it or painting a backdrop, and, in Chromium, reported visible
+    by IntersectionObserver v2.
+  * A `MutationObserver` watches the host, `html`, `body` and every element's `style`, `class`, `hidden`, `open`,
+    `popover` and `inert`; popover toggles, scrolling and resizing are watched too. Any change to the host that
+    is not ours (an attribute, a style, `hidePopover`, removal) takes the button away until the field is focused
+    again; a change on `html`, `body`, the field's ancestors or anything over the button, a move, or another
+    popover opening restarts the display time.
+  * A click counts only if it is trusted (`isTrusted`), on the button, at least 500 ms after the button last
+    appeared, moved or changed, with the field still where the button was put for it; at most one request a
+    second. Pressing the button keeps the focus in the field.
+  * The background accepts `inline-open` only from this extension's content script in the **top frame** (frameId
+    0) of a tab whose current URL (tabs API) has the sender's origin (Chrome also checks `sender.origin`, so a
+    sandboxed document is refused), from the active tab, while the menu is on and permitted, at most once a
+    second and ten times a minute.
+  * It opens the toolbar popup with `action.openPopup` where the browser allows that; otherwise a small
+    extension window (`windows.create`, type `popup`) with `popup.html?tab=<id>&t=<token>`, a fresh random
+    128-bit token. That window has a tab, so the popup's gate (no tab) does not admit it; it has its own: exactly
+    that URL, from exactly the tab of the window the background created (checked once `windows.create` has
+    answered), in its top frame, claimed within 30 seconds and then alive while used (10 minutes idle at most),
+    ending when the window closes or another one opens; and its `view` only for the tab named in the token's
+    expectation. The fill then goes into that tab, as for the toolbar popup.
+  * What the page can still do: keep the button from working, or make it appear while you are about to click;
+    such a click opens the Hatchlock popup or window, which shows what it would fill and where.
 * **Secrets in the extension:** only the background sees one, for one fill. Decrypted bytes are
   overwritten right after use; nothing secret is written to any storage or log (there are no
   `console` calls; the build fails if one appears). JavaScript strings cannot be wiped: the value
   passed to the page exists as a string for the duration of the fill, as the concept states (8).
-* **Messages to the background:** only from the extension's own pages, recognised by the extension id and the
-  exact page URL. The popup may send its requests; the settings page may send only `disconnect` (no view, no
-  candidates, no fill). Settings are read and validated on every fill; anything unknown or malformed falls back to
+* **Messages to the background:** from the extension's own pages, recognised by the extension id and the
+  exact page URL: the popup may send its requests; the settings page may send only `disconnect` (no view, no
+  candidates, no fill). While the menu inside the page is on: `inline-open` from its content script and the
+  popup's requests from the extension window it opened, each through its own gate (above). Settings are read and validated on every fill; anything unknown or malformed falls back to
   the default.
 * **`UNPAIRED` never deletes the key** (an error in clear is unauthenticated); the popup offers
   *Connect again* and *Forget*. A host whose `hello` MAC does not verify is shown as "This is not
@@ -200,7 +255,7 @@ you only, and remove it when you stop developing.
 ```
 src/bridge/       crypto (HKDF, HMAC, AES-GCM, base64), secret frames, relay port, session, bridge, pairing store
 src/background/   the background: browser APIs (main.ts), sender gate and injection (wiring.ts), the answers (controller.ts)
-src/page/         the probe and fill functions injected into the page
+src/page/         the probe and fill functions injected into the page; the inline menu's content script
 src/popup/        the popup
 src/options/      the settings page
 src/shared/       popup/background messages, settings, page origin, browser name, host display (punycode)

@@ -1,8 +1,9 @@
 /**
  * The background (service worker in Chrome, event page in Firefox): wires the browser's APIs to the bridge and the
- * controller. It answers only the extension's own popup and the options page's *Disconnect*: no
- * `externally_connectable`, no message from a web page or a content script (there is none), no `postMessage`
- * listener (concept 7.1). It logs nothing.
+ * controller. It answers only the extension's own popup and the options page's *Disconnect*, and, while the user
+ * has the inline menu on, that menu's one request (`inline-open`, from its content script) and the extension
+ * window it opens: no `externally_connectable`, no message from a web page, no `postMessage` listener (concept 7.1,
+ * 7.4). It logs nothing.
  */
 
 import { Bridge } from '../bridge/bridge';
@@ -10,8 +11,9 @@ import { browserPairingStore } from '../bridge/pairing-store';
 import type { NativePort } from '../bridge/relay';
 import { NATIVE_HOST, TARGET, extensionApi } from '../shared/env';
 import { browserName, callerOf } from '../shared/origin';
-import { loadSettings } from '../shared/settings';
+import { SETTINGS_KEY, loadSettings } from '../shared/settings';
 import { Controller } from './controller';
+import { InlineOpener, InlineRegistration, isFromInlineScript, type InlineApis } from './inline';
 import { injector, listen, type Scripting } from './wiring';
 
 const api = extensionApi();
@@ -44,6 +46,51 @@ const controller = new Controller(bridge, { get: (tabId) => api.tabs.get(tabId) 
   injector(api.scripting as unknown as Scripting, TARGET),
   browserName(TARGET, brands, brave), () => loadSettings(api.storage.local));
 
+// ------------------------------------------------------------------ the inline menu (concept 7.4)
+
+const settings = () => loadSettings(api.storage.local);
+const registration = new InlineRegistration(api.scripting, api.permissions, settings);
+const sync = (): void => {
+  void registration.sync();
+};
+api.runtime.onStartup.addListener(sync);
+api.runtime.onInstalled.addListener(sync);
+api.permissions.onAdded.addListener(sync);
+api.permissions.onRemoved.addListener(sync);
+api.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && SETTINGS_KEY in changes) {
+    sync();
+  }
+});
+sync();
+
+const action = api.action as typeof api.action & { openPopup?: (options?: { windowId?: number }) => Promise<void> };
+const apis: InlineApis = {
+  runtimeId: api.runtime.id,
+  popupUrl: api.runtime.getURL('popup.html'),
+  tabs: { get: (tabId) => api.tabs.get(tabId) },
+  openPopup: typeof action.openPopup === 'function'
+    ? async (options) => {
+      await action.openPopup?.call(action, options);
+    }
+    : undefined,
+  windows: {
+    create: (options) => api.windows.create(options),
+    remove: (windowId) => api.windows.remove(windowId),
+  },
+  permissions: api.permissions,
+  settings,
+  now: () => Date.now(),
+  token: () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  },
+};
+const opener = new InlineOpener(apis);
+api.windows.onRemoved.addListener((windowId) => {
+  opener.windowClosed(windowId);
+});
+
 let idle: ReturnType<typeof setTimeout> | undefined;
 
 listen(api.runtime, (request) => {
@@ -53,4 +100,9 @@ listen(api.runtime, (request) => {
   idle = setTimeout(() => {
     bridge.closeAll();
   }, IDLE_MS);
+}, {
+  isFromPage: (sender) => isFromInlineScript(sender, api.runtime.id),
+  open: (sender, request) => opener.open(sender, request),
+  mayBeWindow: (sender) => opener.mayBeWindow(sender),
+  admit: (sender, request) => opener.admit(sender, request),
 });
