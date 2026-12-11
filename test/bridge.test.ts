@@ -4,8 +4,9 @@ import { importPairingKey } from '../src/bridge/crypto';
 import { parseSecretFrame, secretFrame } from '../src/bridge/frames';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
 import { BridgeFailure } from '../src/bridge/relay';
+import type { Session } from '../src/bridge/session';
 import type { PageInfo } from '../src/shared/messages';
-import { FakeHatchlock } from './fake-hatchlock';
+import { FakeHatchlock, frame } from './fake-hatchlock';
 
 const A = '0123456789abcdef';
 const B = 'fedcba9876543210';
@@ -223,6 +224,31 @@ describe('sessions', () => {
     app.wrongWhat = true;
     expect(await code(bridge.secret(session, ref, PAGE, 'password'))).toBe('PROTOCOL');
     expect(session.alive).toBe(false);
+  });
+
+  describe('a sealed answer of the wrong kind ends the session (L2)', () => {
+    const cases: [string, Buffer, (session: Session, ref: string) => Promise<unknown>][] = [
+      ['a JSON answer to secret that is no error', Buffer.from('{"type":"ok"}'),
+        (session, ref) => bridge.secret(session, ref, PAGE, 'password')],
+      ['malformed candidates', Buffer.from('{"type":"candidates","vault":"V","candidates":[{"ref":1}]}'),
+        (session) => bridge.candidates(session, PAGE)],
+      ['candidates without a list', Buffer.from('{"type":"candidates","vault":"V"}'),
+        (session) => bridge.candidates(session, PAGE)],
+      ['a copyTotp answer that is not ok', Buffer.from('{"type":"candidates","vault":"V","candidates":[]}'),
+        (session, ref) => bridge.copyTotp(session, ref, PAGE)],
+      ['a secret frame where JSON belongs', frame('password', 'pw'),
+        (session) => bridge.candidates(session, PAGE)],
+    ];
+    for (const [name, plaintext, call] of cases) {
+      it(name, async () => {
+        const session = (await connect())[0]!.session!;
+        const ref = (await bridge.candidates(session, PAGE)).candidates[0]!.ref;
+        app.nextPlaintext = plaintext;
+        expect(await code(call(session, ref))).toBe('PROTOCOL');
+        expect(session.alive).toBe(false);
+        expect(bridge.session(A)).toBeNull();
+      });
+    }
   });
 
   it('ends on a lock (clear LOCKED) and finds the instance locked afterwards', async () => {

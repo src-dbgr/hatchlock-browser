@@ -237,9 +237,14 @@ export class Bridge {
   /** The candidates of one origin from one instance (`candidates`, sealed). */
   async candidates(session: Session, page: PageInfo): Promise<VaultView> {
     const answer = await session.request({ type: 'candidates', scheme: page.scheme, host: page.host, port: page.port });
-    const message = json(answer);
+    const message = json(session, answer);
     throwIfError(message);
-    return parseCandidates(session.instance, message);
+    try {
+      return parseCandidates(session.instance, message);
+    } catch (e) {
+      session.end(); // a malformed answer: the other side does not follow the protocol
+      throw e;
+    }
   }
 
   /**
@@ -252,6 +257,7 @@ export class Bridge {
       what });
     if (answer.kind === 'json') {
       throwIfError(answer.message);
+      session.end(); // a JSON answer that is not an error where a secret frame belongs
       throw new BridgeFailure(PROTOCOL);
     }
     if (answer.secret.what !== what) {
@@ -266,9 +272,10 @@ export class Bridge {
   async copyTotp(session: Session, ref: string, page: PageInfo): Promise<void> {
     const answer = await session.request({ type: 'copyTotp', ref, scheme: page.scheme, host: page.host,
       port: page.port });
-    const message = json(answer);
+    const message = json(session, answer);
     throwIfError(message);
     if (message.type !== 'ok') {
+      session.end();
       throw new BridgeFailure(PROTOCOL);
     }
   }
@@ -379,7 +386,7 @@ export class Bridge {
       const connections = await this.connectAll(status);
       const open = connections.find((c) => c.session !== null)?.session ?? null;
       if (open !== null) {
-        const answer = json(await open.request({ type: 'unpair' }));
+        const answer = json(open, await open.request({ type: 'unpair' }));
         told = answer.type === 'ok';
       }
     } catch {
@@ -420,9 +427,11 @@ export class Bridge {
   }
 }
 
-function json(answer: SealedAnswer): Message {
+/** The JSON of a sealed answer; a secret frame where none belongs ends the session (PROTOCOL). */
+function json(session: Session, answer: SealedAnswer): Message {
   if (answer.kind !== 'json') {
     answer.wipe();
+    session.end();
     throw new BridgeFailure(PROTOCOL);
   }
   return answer.message;

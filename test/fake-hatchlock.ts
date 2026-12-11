@@ -47,7 +47,7 @@ function ungcm(key: Buffer, dir: number, s: number, sealed: Buffer): Buffer {
   return Buffer.concat([decipher.update(sealed.subarray(0, sealed.length - 16)), decipher.final()]);
 }
 
-function frame(what: string, value: string): Buffer {
+export function frame(what: string, value: string): Buffer {
   const w = ascii(what);
   const v = Buffer.from(value, 'utf8');
   const out = Buffer.alloc(9 + w.length + v.length);
@@ -198,6 +198,11 @@ class AppConnection {
       const answer = this.seal(Buffer.from('{"type":"ok"}'));
       this.session = null;
       return answer;
+    }
+    if (this.app.nextPlaintext !== null) {
+      const plaintext = this.app.nextPlaintext;
+      this.app.nextPlaintext = null;
+      return this.seal(plaintext);
     }
     if (!this.instance.browserAccess) return this.seal(json(err('NO_ACCESS')));
     const origin = `${String(request.scheme)}://${String(request.host)}:${String(request.port)}`;
@@ -354,6 +359,8 @@ export class FakeHatchlock {
   skipNext = false;
   wrongKeyNext = false;
   wrongWhat = false;
+  /** The plaintext of the next sealed answer, whatever was asked (a misbehaving app). */
+  nextPlaintext: Buffer | null = null;
   opened = 0;
   starts = 0;
   sessionsOpened = 0;
