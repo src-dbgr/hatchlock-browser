@@ -1,6 +1,6 @@
 {
   "about" : "Known-answer vectors of the Hatchlock browser bridge (docs/API.md \"Browser bridge\"), written by the app's BridgeVectorsTest from its implementation and checked by the app and the browser extension. The format is described in bridge-vectors.md beside this file.",
-  "version" : 1,
+  "version" : 2,
   "keys" : [
     {
       "name" : "API.md example (Chromium)",
@@ -702,6 +702,194 @@
       "afterStep" : 1,
       "message" : "{\"type\":\"hello\",\"nonce\":\"PRF5KFEOl580ZKiDTVt+/YI89d5ifnRMfZG89CXq+zQ=\"}",
       "expect" : "PROTOCOL"
+    }
+  ],
+  "relay" : {
+    "proto" : 2,
+    "caller" : "chromium:abcdefghijklmnopabcdefghijklmnop",
+    "pairingId" : "5110523e883efd4dbfd093f5f6f0d621",
+    "pairingKey" : "406802b1b35ce9814f5571aa0993abc8b0747d50d86bab17404b5efa85475545",
+    "instances" : [
+      {
+        "instance" : "0123456789abcdef",
+        "extensionNonce" : "95770d9a37df5be8f27c2c56f4c53a0131415e6c5f519de02efd568bf015f7f8",
+        "appNonce" : "204a4de5ea18defa26f6eaf786d0e02da480bca50414b7e003f3265b7952da8a",
+        "sessionKey" : "8253b634956e69e7c05eb3c1bc48b59fa18a5a2bb4a9e70521f2cb2a92ab97ae"
+      },
+      {
+        "instance" : "fedcba9876543210",
+        "extensionNonce" : "ddd2c9692fe35a5d395b6ed61d543b0183e21097770e626cc5a526d605a91853",
+        "appNonce" : "e42200051e0eb2657d7a5478f86f5b601cd6b7e68a8b24d44839ddbbbb9a0fbb",
+        "sessionKey" : "d3500209df9e87297de38a917f7ca715a16ca86f93cfb30b42a700bc806448aa"
+      }
+    ],
+    "steps" : [
+      {
+        "name" : "status",
+        "instance" : null,
+        "appRandom" : [ ],
+        "send" : "{\"type\":\"status\",\"proto\":2}",
+        "receive" : "{\"type\":\"status\",\"proto\":2,\"state\":\"RUNNING\",\"instances\":[{\"instance\":\"0123456789abcdef\",\"state\":\"UNLOCKED\"},{\"instance\":\"fedcba9876543210\",\"state\":\"UNLOCKED\"}]}"
+      },
+      {
+        "name" : "attach A",
+        "instance" : null,
+        "appRandom" : [ ],
+        "send" : "{\"type\":\"attach\",\"proto\":2,\"instance\":\"0123456789abcdef\"}",
+        "receive" : "{\"type\":\"attached\",\"proto\":2,\"instance\":\"0123456789abcdef\"}"
+      },
+      {
+        "name" : "pair.begin (A)",
+        "instance" : "0123456789abcdef",
+        "appRandom" : [
+          "21436507"
+        ],
+        "send" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"pair.begin\",\"browser\":\"Chrome\",\"label\":\"Chrome\"}}",
+        "receive" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"pair.pending\",\"expires\":\"2026-12-10T10:02:00Z\",\"attempts\":3}}"
+      },
+      {
+        "name" : "pair.confirm (A)",
+        "instance" : "0123456789abcdef",
+        "appRandom" : [
+          "5110523e883efd4dbfd093f5f6f0d621",
+          "406802b1b35ce9814f5571aa0993abc8b0747d50d86bab17404b5efa85475545"
+        ],
+        "send" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"pair.confirm\",\"code\":\"032451\"}}",
+        "receive" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"paired\",\"pairingId\":\"5110523e883efd4dbfd093f5f6f0d621\",\"key\":\"QGgCsbNc6YFPVXGqCZOryLB0fVDYa6sXQEte+oVHVUU=\"}}"
+      },
+      {
+        "name" : "hello (A)",
+        "instance" : "0123456789abcdef",
+        "appRandom" : [
+          "204a4de5ea18defa26f6eaf786d0e02da480bca50414b7e003f3265b7952da8a"
+        ],
+        "send" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"hello\",\"pairingId\":\"5110523e883efd4dbfd093f5f6f0d621\",\"instance\":\"0123456789abcdef\",\"nonce\":\"lXcNmjffW+jyfCxW9MU6ATFBXmxfUZ3gLv1Wi/AV9/g=\"}}",
+        "receive" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"hello\",\"nonce\":\"IEpN5eoY3vom9ur3htDgLaSAvKUEFLfgA/MmW3lS2oo=\",\"mac\":\"loVkB34sa+hu593eP13YHY8gvhGAjJiGMo9+eMX50M4=\"}}"
+      },
+      {
+        "name" : "attach B",
+        "instance" : null,
+        "appRandom" : [ ],
+        "send" : "{\"type\":\"attach\",\"proto\":2,\"instance\":\"fedcba9876543210\"}",
+        "receive" : "{\"type\":\"attached\",\"proto\":2,\"instance\":\"fedcba9876543210\"}"
+      },
+      {
+        "name" : "hello (B)",
+        "instance" : "fedcba9876543210",
+        "appRandom" : [
+          "e42200051e0eb2657d7a5478f86f5b601cd6b7e68a8b24d44839ddbbbb9a0fbb"
+        ],
+        "send" : "{\"instance\":\"fedcba9876543210\",\"message\":{\"type\":\"hello\",\"pairingId\":\"5110523e883efd4dbfd093f5f6f0d621\",\"instance\":\"fedcba9876543210\",\"nonce\":\"3dLJaS/jWl05W27WHVQ7AYPiEJd3DmJsxaUm1gWpGFM=\"}}",
+        "receive" : "{\"instance\":\"fedcba9876543210\",\"message\":{\"type\":\"hello\",\"nonce\":\"5CIABR4OsmV9elR4+G9bYBzWt+aKiyTUSDndu7uaD7s=\",\"mac\":\"OglWiLruiUE+8A8eVpjQ6WP5kGrwH6gCi5FKkYnge9E=\"}}"
+      },
+      {
+        "name" : "candidates (A)",
+        "instance" : "0123456789abcdef",
+        "appRandom" : [
+          "822d6168d647bcabf01ac345e175bf04"
+        ],
+        "send" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"s\":1,\"c\":\"Q/2mf/4/6dDOct47sEQ3gal70IUwf+C53tyvlqD9It5QEqkQULjn0B3pwPspKFrrazioD4GYgufLQctEftR0jafShFkRC+Evag2FQsEyI6/1bNLuyg==\"}}",
+        "receive" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"s\":1,\"c\":\"AVuPE9vyYslVZ+EKSNzSzlpMy90UfVrcr2z9Vz3alQO5oRntirxUttr2abezoLiwbgLw8ngQ+Lg0DK11ji+8ZI1jfVrVGhncwFJVY9jkcEAzVL/p/OWj1yw43Eb9E9SHm/Codh+iFIP4pWzuaDCFrpadO2rhHcRtQSJ5VSZ48Tpm/m75TC+c1GAzUMKJ67xr+vrlFyBTThphJWtRW0JQx4/eVk8M968Y7ESVyHofC74OVQ87XtRJrBy2p5lm7WTZ3gu5z/Td8aXtEo8FzpR3t3jjoQ==\"}}",
+        "sequence" : 1,
+        "requestPlaintext" : "{\"type\":\"candidates\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a2263616e64696461746573222c227661756c74223a22776f726b222c2263616e64696461746573223a5b7b22726566223a2267693168614e5a48764b767747734e463458575f4241222c227469746c65223a22476974487562222c22757365726e616d65223a226f63746f222c226d617463686564486f7374223a226769746875622e636f6d222c226d61746368223a226578616374222c22726570726f6d7074223a66616c73652c22686173546f7470223a66616c73657d5d7d"
+      },
+      {
+        "name" : "candidates (B)",
+        "instance" : "fedcba9876543210",
+        "appRandom" : [
+          "a008a25d7e2379c75a01ba75a22807ca"
+        ],
+        "send" : "{\"instance\":\"fedcba9876543210\",\"message\":{\"s\":1,\"c\":\"nnhdHsrCEzYYdjObx7Ek87p6O8D8vCSpyFLw0lXmFPS6n+aHHXg+pVS899LMjdZvHuMWQzOfYidZU/cHbSFQucdETVEqn8pHPW2nx5pBQGvGTQWHKQ==\"}}",
+        "receive" : "{\"instance\":\"fedcba9876543210\",\"message\":{\"s\":1,\"c\":\"0UQa6iJkIr2zRN6F76N9OEByTqPfDxf8M2YU7R/8YkcGOeJ7yAsSl7GAB3XIvzC75lqKgx8/iRqy+AnrutfXVF/VCvkLkGN0RT58o1I/SrdFB8T7fwRoNrcZMtG8fUIHIYVimwQgrrG6Dr+E6fNzMOy27E+8+/Tv9dG7HBYO99dzEAs9zBAyaj6BNRr9S3t7LfB8IXlsjvhMMg8srgC52qKj7yR3vGw8GqdmXjihtLSusnrw5Tb3Rl0EGBQr3ckFQ0+isBAKJczBENqWRcMJqp87lA==\"}}",
+        "sequence" : 1,
+        "requestPlaintext" : "{\"type\":\"candidates\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a2263616e64696461746573222c227661756c74223a22776f726b222c2263616e64696461746573223a5b7b22726566223a226f4169695858346a65636461416270316f6967487967222c227469746c65223a22476974487562222c22757365726e616d65223a226f63746f222c226d617463686564486f7374223a226769746875622e636f6d222c226d61746368223a226578616374222c22726570726f6d7074223a66616c73652c22686173546f7470223a66616c73657d5d7d"
+      },
+      {
+        "name" : "secret (B)",
+        "instance" : "fedcba9876543210",
+        "appRandom" : [ ],
+        "send" : "{\"instance\":\"fedcba9876543210\",\"message\":{\"s\":2,\"c\":\"iPp8Eayf+8mXjssvIOwjhOJJJd96H+uk9WRqTiEVe5xIxCUQWKim6nuCNxnCucr773GLfpvWj6fvsyPswVDd0Fblg3tf3ZHgu6r0K57ukzcMVLDJEmNGEcej0Y8D1D2rEwe6TnkUXCkdaNU1jSrjdk2B8HCeF8IvIY8moyxHFPG9nQ==\"}}",
+        "receive" : "{\"instance\":\"fedcba9876543210\",\"message\":{\"s\":2,\"c\":\"+Y5EbIPj1q48Y9pIIxbhJtYQQaUw1G0R0n2ssDmQ6sk/lFrHa9B4gEfH/p2hZih+\"}}",
+        "sequence" : 2,
+        "requestPlaintext" : "{\"type\":\"secret\",\"ref\":\"oAiiXX4jecdaAbp1oigHyg\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443,\"what\":\"password\"}",
+        "answerPlaintext" : "000000000870617373776f72640000000f6769746875622d70617373776f7264"
+      },
+      {
+        "name" : "detach B",
+        "instance" : null,
+        "appRandom" : [ ],
+        "send" : "{\"type\":\"detach\",\"proto\":2,\"instance\":\"fedcba9876543210\"}",
+        "receive" : "{\"type\":\"ok\",\"proto\":2}"
+      },
+      {
+        "name" : "secret (A)",
+        "instance" : "0123456789abcdef",
+        "appRandom" : [ ],
+        "send" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"s\":2,\"c\":\"+vK5zGLnp4/uS35/EsMPqz28ZSNupoXgA1ztQ3tfdQ7vcg1laA5MXtATrXwO0V48hESLGQmCze0zLA7onCSGlg/1lS69QOg0hGJyhlMg0xjr0VdpKWc1KyXcpMfvwScho338hiXuoDJ+fKllmgHyEm7tLo6WaLMU4phQbB6xOlIMhw==\"}}",
+        "receive" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"s\":2,\"c\":\"eTD7ffruoiXahHDi21pDND/MHlJ/gdhZNKQA/r6jXmQI3LqN7h9w2WEfzCiE9dOD\"}}",
+        "sequence" : 2,
+        "requestPlaintext" : "{\"type\":\"secret\",\"ref\":\"gi1haNZHvKvwGsNF4XW_BA\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443,\"what\":\"password\"}",
+        "answerPlaintext" : "000000000870617373776f72640000000f6769746875622d70617373776f7264"
+      }
+    ]
+  },
+  "relayRefusals" : [
+    {
+      "name" : "no proto (the first protocol)",
+      "send" : "{\"type\":\"status\"}",
+      "receive" : "{\"type\":\"error\",\"error\":\"PROTO_MISMATCH\",\"proto\":2}"
+    },
+    {
+      "name" : "proto 1",
+      "send" : "{\"type\":\"status\",\"proto\":1}",
+      "receive" : "{\"type\":\"error\",\"error\":\"PROTO_MISMATCH\",\"proto\":2}"
+    },
+    {
+      "name" : "proto 3",
+      "send" : "{\"type\":\"status\",\"proto\":3}",
+      "receive" : "{\"type\":\"error\",\"error\":\"PROTO_MISMATCH\",\"proto\":2}"
+    },
+    {
+      "name" : "attach without proto",
+      "send" : "{\"type\":\"attach\",\"instance\":\"0123456789abcdef\"}",
+      "receive" : "{\"type\":\"error\",\"error\":\"PROTO_MISMATCH\",\"proto\":2}"
+    },
+    {
+      "name" : "an unknown request",
+      "send" : "{\"type\":\"hello\",\"proto\":2}",
+      "receive" : "{\"type\":\"error\",\"error\":\"BAD_REQUEST\",\"proto\":2}"
+    },
+    {
+      "name" : "not JSON",
+      "send" : "status",
+      "receive" : "{\"type\":\"error\",\"error\":\"BAD_REQUEST\",\"proto\":2}"
+    },
+    {
+      "name" : "an instance handle in upper case",
+      "send" : "{\"type\":\"attach\",\"proto\":2,\"instance\":\"0123456789ABCDEF\"}",
+      "receive" : "{\"type\":\"error\",\"error\":\"BAD_REQUEST\",\"proto\":2}"
+    },
+    {
+      "name" : "a message to an instance that is not attached",
+      "send" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"status\"}}",
+      "receive" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"error\",\"error\":\"NOT_ATTACHED\"}}"
+    },
+    {
+      "name" : "detach of an instance that is not attached",
+      "send" : "{\"type\":\"detach\",\"proto\":2,\"instance\":\"fedcba9876543210\"}",
+      "receive" : "{\"type\":\"ok\",\"proto\":2}"
+    },
+    {
+      "name" : "an envelope without a valid address",
+      "send" : "{\"instance\":\"0123456789ABCDEF\",\"message\":{}}",
+      "receive" : "{\"instance\":null,\"message\":{\"type\":\"error\",\"error\":\"BAD_REQUEST\"}}"
+    },
+    {
+      "name" : "an envelope with a member after the message",
+      "send" : "{\"instance\":\"0123456789abcdef\",\"message\":{},\"x\":1}",
+      "receive" : "{\"instance\":\"0123456789abcdef\",\"message\":{\"type\":\"error\",\"error\":\"BAD_REQUEST\"}}"
     }
   ]
 }

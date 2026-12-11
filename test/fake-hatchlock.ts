@@ -26,6 +26,10 @@ export interface FakeInstance {
   secretError?: string;
   /** The `lookalike` of a page host without candidates (any value, to test malformed ones). */
   lookalikes?: Record<string, unknown>;
+  /** Answers nothing (a hung instance). */
+  silent?: boolean;
+  /** Answers after this many milliseconds (a slow instance). */
+  delayMs?: number;
 }
 
 const ascii = (s: string) => Buffer.from(s, 'ascii');
@@ -82,6 +86,7 @@ class AppConnection {
 
   handle(m: Msg): Msg | null {
     const app = this.app;
+    if (this.instance.silent === true) return null;
     if ('s' in m || 'c' in m) {
       return this.sealed(m);
     }
@@ -251,11 +256,14 @@ function json(m: Msg): Buffer {
   return Buffer.from(JSON.stringify(m), 'utf8');
 }
 
-/** The relay of one native port: answers status, attach and open, then forwards to one instance. */
+/**
+ * The relay of one native port (protocol 2): answers status, open, attach and detach with `"proto":2`, and
+ * forwards each instance message to that instance's connection and its answer back in the same envelope.
+ */
 class FakePort implements NativePort {
   private messageListeners: ((m: unknown) => void)[] = [];
   private disconnectListeners: ((e: string | null) => void)[] = [];
-  connection: AppConnection | null = null;
+  readonly connections = new Map<string, AppConnection>();
   closed = false;
   readonly sent: Msg[] = [];
 
@@ -274,7 +282,7 @@ class FakePort implements NativePort {
 
   close(): void {
     this.closed = true;
-    this.connection = null;
+    this.connections.clear();
   }
 
   onMessage(listener: (message: unknown) => void): void {
@@ -292,11 +300,15 @@ class FakePort implements NativePort {
     for (const l of this.disconnectListeners) l(error);
   }
 
-  /** The instance closed the connection: the relay says `detached`. */
-  detach(): void {
-    const handle = this.connection?.instance.handle;
-    this.connection = null;
-    this.emit({ type: 'detached', instance: handle });
+  /** One instance closed its connection (lock, quit): the relay says `detached` for it alone. */
+  detach(handle: string): void {
+    this.connections.delete(handle);
+    this.emit(this.own({ type: 'detached', instance: handle }));
+  }
+
+  /** A message of the relay's own: with `"proto":2`, or as a relay of the first protocol without it. */
+  own(m: Msg): Msg {
+    return this.app.oldRelay ? m : { type: m.type, proto: this.app.relayProto, ...m };
   }
 
   emit(m: Msg): void {
@@ -307,39 +319,101 @@ class FakePort implements NativePort {
   private receive(m: Msg): void {
     if (this.closed) return;
     const app = this.app;
-    if (this.connection !== null) {
-      const answer = this.connection.handle(m);
-      if (answer !== null) this.emit(answer);
+    if (Object.keys(m).length === 2 && typeof m.instance === 'string' && 'message' in m) {
+      const connection = this.connections.get(m.instance);
+      if (connection === undefined) {
+        this.emit({ instance: m.instance, message: err('NOT_ATTACHED') });
+        return;
+      }
+      const answer = connection.handle(m.message as Msg);
+      if (answer === null) return;
+      const delay = connection.instance.delayMs ?? 0;
+      if (delay > 0) {
+        const instance = m.instance;
+        setTimeout(() => this.emit({ instance, message: answer }), delay);
+        return;
+      }
+      let label = m.instance;
+      if (app.misrouteNext !== null && app.misrouteNext.from === m.instance) {
+        label = app.misrouteNext.to; // a broken relay: the answer of one instance under the name of another
+        app.misrouteNext = null;
+      }
+      this.emit({ instance: label, message: answer });
+      return;
+    }
+    // the relay's own requests: answered one by one, in order, after the delay of their time
+    const delay = app.ownDelayMs;
+    this.ownChain = this.ownChain.then(() => new Promise<void>((resolve) => {
+      if (delay === 0) {
+        resolve();
+      } else {
+        setTimeout(resolve, delay);
+      }
+    })).then(() => {
+      if (!this.closed && !app.ownSilent) this.own2(m);
+    });
+  }
+
+  private ownChain: Promise<void> = Promise.resolve();
+
+  private own2(m: Msg): void {
+    const app = this.app;
+    if (app.busy) {
+      this.emit(this.own(err('BUSY')));
+      return;
+    }
+    if (!app.oldRelay && m.proto !== 2) {
+      this.emit(this.own(err('PROTO_MISMATCH')));
       return;
     }
     switch (m.type) {
       case 'status': {
         const live = [...app.instances.values()];
-        this.emit(live.length === 0 ? { type: 'status', state: 'NOT_RUNNING' }
-          : { type: 'status', state: 'RUNNING', instances: live.map((i) => ({ instance: i.handle, state: i.state })) });
+        this.emit(this.own(live.length === 0 ? { type: 'status', state: 'NOT_RUNNING' }
+          : { type: 'status', state: 'RUNNING', instances: live.map((i) => ({ instance: i.handle, state: i.state })) }));
         return;
       }
       case 'attach': {
-        const instance = app.instances.get(String(m.instance));
-        if (instance === undefined) {
-          this.emit(err('NOT_RUNNING'));
+        const handle = String(m.instance);
+        const instance = app.instances.get(handle);
+        if (this.connections.has(handle)) {
+          this.emit(this.own(err('ATTACHED')));
           return;
         }
-        this.connection = new AppConnection(app, instance);
-        app.connections.push(this.connection);
-        this.emit({ type: 'attached', instance: instance.handle });
+        if (this.connections.size >= 8) {
+          this.emit(this.own(err('TOO_MANY')));
+          return;
+        }
+        if (instance === undefined) {
+          this.emit(this.own(err('NOT_RUNNING')));
+          return;
+        }
+        const connection = new AppConnection(app, instance);
+        this.connections.set(handle, connection);
+        app.connections.push(connection);
+        app.attaches++;
+        this.emit(this.own({ type: 'attached', instance: app.attachAs ?? handle }));
+        if (app.attachAs !== null) {
+          this.connections.set(app.attachAs, connection);
+          app.attachAs = null;
+        }
         return;
       }
+      case 'detach':
+        this.connections.delete(String(m.instance));
+        app.detaches.push(String(m.instance));
+        this.emit(this.own({ type: 'ok' }));
+        return;
       case 'open':
         if (app.instances.size > 0) {
-          this.emit(err('RUNNING'));
+          this.emit(this.own(err('RUNNING')));
           return;
         }
         app.starts++;
-        this.emit(app.startError === null ? { type: 'ok' } : err(app.startError));
+        this.emit(this.own(app.startError === null ? { type: 'ok' } : err(app.startError)));
         return;
       default:
-        this.emit(err('NOT_ATTACHED'));
+        this.emit(this.own(err('BAD_REQUEST')));
     }
   }
 }
@@ -363,6 +437,22 @@ export class FakeHatchlock {
   skipNext = false;
   wrongKeyNext = false;
   wrongWhat = false;
+  /** A relay of the first protocol: its answers carry no `proto`. */
+  oldRelay = false;
+  /** The `proto` the relay's own answers name. */
+  relayProto = 2;
+  /** The next answer of instance `from` goes out under the name of instance `to` (a misbehaving relay). */
+  misrouteNext: { from: string; to: string } | null = null;
+  attaches = 0;
+  /** Delay of every answer to the relay's own requests (they stay in order). */
+  ownDelayMs = 0;
+  /** The relay answers none of its own requests (but forwards instance messages). */
+  ownSilent = false;
+  /** The relay answers its own requests with BUSY. */
+  busy = false;
+  /** The next `attached` names this instance instead of the one asked for (a broken relay). */
+  attachAs: string | null = null;
+  readonly detaches: string[] = [];
   /** The plaintext of the next sealed answer, whatever was asked (a misbehaving app). */
   nextPlaintext: Buffer | null = null;
   opened = 0;
@@ -402,7 +492,13 @@ export class FakeHatchlock {
     }
   }
 
+  /** The open port on which an instance is attached. */
   portOf(handle: string): FakePort | undefined {
-    return this.ports.find((p) => !p.closed && p.connection?.instance.handle === handle);
+    return this.ports.find((p) => !p.closed && p.connections.has(handle));
+  }
+
+  /** The relay processes running: ports the browser has not closed. */
+  get relaysRunning(): number {
+    return this.ports.filter((p) => !p.closed).length;
   }
 }

@@ -1,8 +1,8 @@
 /**
  * The extension's side of the bridge to every running Hatchlock instance (concept 3.3, 4; API.md "The relay",
- * "Browser bridge"). One native port (`control`) asks the relay for `status` and `open`; every instance gets a port
- * of its own, attached to it, with one session on it. The pairing runs on a port attached to the first unlocked
- * instance and becomes that instance's session once paired.
+ * "Browser bridge"). One native port, so one relay process, for the whole browser profile: it asks the relay for
+ * `status` and `open`, and every instance gets a channel on it, attached to it, with one session on it. The pairing
+ * runs on the channel of the first unlocked instance and becomes that instance's session once paired.
  *
  * Nothing secret is logged or stored here: K_p is imported as a non-extractable key at once and its bytes wiped;
  * a secret answer is handed to the caller, which wipes it after the fill.
@@ -13,7 +13,7 @@ import { lookalikeOf } from '../shared/origin';
 import { fromBase64, importPairingKey } from './crypto';
 import type { PairingStore } from './pairing-store';
 import {
-  BridgeFailure, PROTOCOL, RelayPort, throwIfError, type ConnectNative, type Message,
+  BridgeFailure, PROTOCOL, RelayPort, throwIfError, type ConnectNative, type InstancePort, type Message,
 } from './relay';
 import { INSTANCE_HANDLE, PAIRING_ID, Session, type SealedAnswer } from './session';
 
@@ -56,7 +56,7 @@ const MAX_CANDIDATES = 50;
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 interface Link {
-  readonly port: RelayPort;
+  readonly port: InstancePort;
   session: Session | null;
 }
 
@@ -95,29 +95,37 @@ export function parseCandidates(instance: string, message: Message, pageHost: st
 }
 
 export class Bridge {
-  private control: RelayPort | null = null;
+  private relay: RelayPort | null = null;
   private readonly links = new Map<string, Link>();
-  private pairingLink: { readonly instance: string; readonly port: RelayPort; pending: PendingPairing } | null = null;
+  private readonly connecting = new Map<string, Promise<Connection>>();
+  /** The `connectAll` calls under way; a pairing waits for them before it takes an instance's channel. */
+  private readonly connectingAll = new Set<Promise<unknown>>();
+  private pairingLink: { readonly instance: string; readonly port: InstancePort; pending: PendingPairing } | null = null;
+  /**
+   * The instance a pairing has taken, from the start of `pairBegin` until its session is opening (registered in
+   * `connecting`) or the pairing ends: sessions keep off its channel meanwhile.
+   */
+  private pairingInstance: string | null = null;
   private readonly timeoutMs: number;
+  /** How many native ports (relay processes) this bridge has opened, for the tests and the cost note. */
+  relayStarts = 0;
 
   constructor(private readonly options: BridgeOptions) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
-  private newPort(): RelayPort {
-    return new RelayPort(this.options.connect, this.timeoutMs);
-  }
-
-  private controlPort(): RelayPort {
-    if (this.control === null || this.control.closed) {
-      this.control = this.newPort();
+  /** The one native port; a new one (a new relay) only after the last one ended. */
+  private port(): RelayPort {
+    if (this.relay === null || this.relay.closed) {
+      this.relay = new RelayPort(this.options.connect, this.timeoutMs);
+      this.relayStarts++;
     }
-    return this.control;
+    return this.relay;
   }
 
   /** The relay's `status`: NOT_RUNNING, or every live instance with its state. */
   async status(): Promise<Status> {
-    const answer = await this.controlPort().request({ type: 'status' });
+    const answer = await this.port().request({ type: 'status' });
     throwIfError(answer);
     if (answer.type !== 'status') {
       throw new BridgeFailure(PROTOCOL);
@@ -137,14 +145,14 @@ export class Bridge {
       }
       return { instance: i.instance, state: i.state as InstanceState };
     });
-    // ports of instances that are gone or locked end; their sessions are over anyway
+    // channels of instances that are gone or locked end; their sessions are over anyway
     this.closeLinks(new Set(instances.filter((i) => i.state === 'UNLOCKED').map((i) => i.instance)));
     return { state: 'RUNNING', instances };
   }
 
   /** *Start Hatchlock*: the relay starts the installed app, detached, if none runs (one start per 10 s). */
   async start(): Promise<void> {
-    const answer = await this.controlPort().request({ type: 'open' });
+    const answer = await this.port().request({ type: 'open' });
     throwIfError(answer);
     if (answer.type !== 'ok') {
       throw new BridgeFailure(PROTOCOL);
@@ -153,7 +161,8 @@ export class Bridge {
 
   /**
    * *Open Hatchlock*: asks a running instance to bring its UI to the front (the app opens its own address; one
-   * request per 10 s). Without a running instance it starts the app instead.
+   * request per 10 s), on that instance's channel if it has one, else on one attached for it. Without a running
+   * instance it starts the app instead.
    */
   async openApp(): Promise<'opened' | 'started'> {
     const status = await this.status();
@@ -165,7 +174,8 @@ export class Bridge {
     if (target === undefined) {
       throw new BridgeFailure(PROTOCOL);
     }
-    const port = await this.attach(target.instance);
+    const existing = this.port().channel(target.instance);
+    const port = existing ?? await this.attach(target.instance);
     try {
       const answer = await port.request({ type: 'open' });
       throwIfError(answer);
@@ -174,58 +184,90 @@ export class Bridge {
       }
       return 'opened';
     } finally {
-      port.close();
-    }
-  }
-
-  /** A new port, attached to one instance. */
-  private async attach(instance: string): Promise<RelayPort> {
-    const port = this.newPort();
-    try {
-      const answer = await port.request({ type: 'attach', instance });
-      throwIfError(answer);
-      if (answer.type !== 'attached' || answer.instance !== instance) {
-        throw new BridgeFailure(PROTOCOL);
+      // a channel attached only for this request ends, unless a session or a pairing took it up meanwhile
+      if (existing === undefined && !this.owns(port)) {
+        port.close();
       }
-      return port;
-    } catch (e) {
-      port.close();
-      throw e;
     }
   }
 
-  /** Opens (or keeps) a session with every unlocked instance. */
-  async connectAll(status: Status): Promise<Connection[]> {
+  /** Whether a session link or the pending pairing uses this channel. */
+  private owns(port: InstancePort): boolean {
+    return [...this.links.values()].some((l) => l.port === port) || this.pairingLink?.port === port;
+  }
+
+  /** A new channel, attached to one instance. */
+  private attach(instance: string): Promise<InstancePort> {
+    return this.port().attach(instance);
+  }
+
+  /**
+   * Opens (or keeps) a session with every unlocked instance. Calls that overlap share the attach of an instance,
+   * and the instance of a pending pairing is left to the pairing.
+   */
+  connectAll(status: Status): Promise<Connection[]> {
+    const all = this.connectAllNow(status);
+    this.connectingAll.add(all);
+    void all.finally(() => this.connectingAll.delete(all)).catch(() => undefined);
+    return all;
+  }
+
+  private async connectAllNow(status: Status): Promise<Connection[]> {
     if (status.state !== 'RUNNING') {
       return [];
     }
     const pairing = await this.options.store.load();
     const unlocked = status.instances.filter((i) => i.state === 'UNLOCKED');
-    return Promise.all(unlocked.map(async ({ instance }): Promise<Connection> => {
+    return Promise.all(unlocked.map(({ instance }): Promise<Connection> => {
       const existing = this.links.get(instance);
       if (existing?.session?.alive === true) {
-        return { instance, session: existing.session, failure: null };
+        return Promise.resolve({ instance, session: existing.session, failure: null });
       }
       if (pairing === null) {
-        return { instance, session: null, failure: 'UNPAIRED' };
+        return Promise.resolve({ instance, session: null, failure: 'UNPAIRED' });
       }
-      this.dropLink(instance);
-      try {
-        const port = await this.attach(instance);
-        const link: Link = { port, session: null };
-        this.links.set(instance, link);
-        port.onClose(() => {
-          if (this.links.get(instance) === link) {
-            this.links.delete(instance);
-          }
-        });
-        link.session = await Session.open(port, pairing.key, pairing.pairingId, instance, this.options.caller);
-        return { instance, session: link.session, failure: null };
-      } catch (e) {
-        this.dropLink(instance);
-        return { instance, session: null, failure: e instanceof BridgeFailure ? e.code : PROTOCOL };
+      if (this.reservedForPairing(instance)) {
+        return Promise.resolve({ instance, session: null, failure: 'PAIRING_BUSY' });
       }
+      const running = this.connecting.get(instance);
+      if (running !== undefined) {
+        return running;
+      }
+      const opening = this.connect(instance, pairing.key, pairing.pairingId)
+        .finally(() => this.connecting.delete(instance));
+      this.connecting.set(instance, opening);
+      return opening;
     }));
+  }
+
+  private reservedForPairing(instance: string): boolean {
+    if (this.pairingLink !== null && this.pairingLink.port.closed) {
+      this.pairingLink = null;
+      this.pairingInstance = null;
+    }
+    return this.pairingInstance === instance;
+  }
+
+  private async connect(instance: string, key: CryptoKey, pairingId: string): Promise<Connection> {
+    this.dropLink(instance);
+    try {
+      // a channel nobody owns (the one *Open Hatchlock* attached for a moment) is taken up, not attached twice;
+      // one that a session or the pairing owns never is
+      const existing = this.port().channel(instance);
+      const port = existing !== undefined && !this.owns(existing) ? existing : await this.attach(instance);
+      const link: Link = { port, session: null };
+      this.links.set(instance, link);
+      port.onClose(() => {
+        if (this.links.get(instance) === link) {
+          this.links.delete(instance);
+        }
+      });
+      link.session = await Session.open(port, key, pairingId, instance, this.options.caller);
+      return { instance, session: link.session, failure: null };
+    } catch (e) {
+      this.dropLink(instance);
+      return { instance, session: null, failure: e instanceof BridgeFailure ? e.code : PROTOCOL };
+    }
   }
 
   /** Whether this browser profile holds a pairing. */
@@ -294,7 +336,10 @@ export class Bridge {
     return this.pairingLink?.pending ?? null;
   }
 
-  /** `pair.begin` on a port attached to the first unlocked instance; the app shows the code. */
+  /**
+   * `pair.begin` on a channel attached to the first unlocked instance; the app shows the code. A session with
+   * that instance ends first: the channel is the pairing's until it is paired.
+   */
   async pairBegin(status: Status, browser: string, label: string): Promise<PendingPairing> {
     if (status.state !== 'RUNNING') {
       throw new BridgeFailure('NOT_RUNNING');
@@ -304,7 +349,10 @@ export class Bridge {
       throw new BridgeFailure('LOCKED');
     }
     this.cancelPairing();
-    const port = await this.attach(target.instance);
+    this.pairingInstance = target.instance; // at once: a view from now on keeps off this instance
+    await Promise.allSettled([...this.connectingAll]); // sessions being opened finish first, then make way
+    this.dropLink(target.instance);
+    const port = this.port().channel(target.instance) ?? await this.attach(target.instance);
     try {
       const answer = await port.request({ type: 'pair.begin', browser, label });
       throwIfError(answer);
@@ -317,6 +365,7 @@ export class Bridge {
       return pending;
     } catch (e) {
       port.close();
+      this.pairingInstance = null;
       throw e;
     }
   }
@@ -358,7 +407,9 @@ export class Bridge {
     const key = await importPairingKey(raw); // wipes raw
     await this.options.store.save({ pairingId, key });
     this.pairingLink = null;
-    this.dropLink(link.instance);
+    if (this.links.get(link.instance)?.port !== link.port) {
+      this.dropLink(link.instance);
+    }
     const entry: Link = { port: link.port, session: null };
     this.links.set(link.instance, entry);
     link.port.onClose(() => {
@@ -366,16 +417,26 @@ export class Bridge {
         this.links.delete(link.instance);
       }
     });
-    try {
-      entry.session = await Session.open(link.port, key, pairingId, link.instance, this.options.caller);
-    } catch {
-      this.dropLink(link.instance); // paired; the next view opens a session
-    }
+    // the session opening is registered before the instance is released: a view in this round trip waits for it
+    // instead of dropping the channel it is opened on
+    const opening = (async (): Promise<Connection> => {
+      try {
+        entry.session = await Session.open(link.port, key, pairingId, link.instance, this.options.caller);
+        return { instance: link.instance, session: entry.session, failure: null };
+      } catch (e) {
+        this.dropLink(link.instance); // paired; the next view opens a session
+        return { instance: link.instance, session: null, failure: e instanceof BridgeFailure ? e.code : PROTOCOL };
+      }
+    })().finally(() => this.connecting.delete(link.instance));
+    this.connecting.set(link.instance, opening);
+    this.pairingInstance = null;
+    await opening;
   }
 
   cancelPairing(): void {
     this.pairingLink?.port.close();
     this.pairingLink = null;
+    this.pairingInstance = null;
   }
 
   // ------------------------------------------------------------------ disconnect
@@ -410,8 +471,8 @@ export class Bridge {
   closeAll(): void {
     this.cancelPairing();
     this.closeLinks(new Set());
-    this.control?.close();
-    this.control = null;
+    this.relay?.close();
+    this.relay = null;
   }
 
   private dropLink(instance: string): void {

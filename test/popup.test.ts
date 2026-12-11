@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor } from '@testing-library/dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Popup } from '../src/popup/app';
+import { Popup, messageOf } from '../src/popup/app';
 import type { CandidateView, LookalikeView, Request, Response, View } from '../src/shared/messages';
 
 const A = '0123456789abcdef';
@@ -86,6 +86,13 @@ describe('status states', () => {
   it('rogue host: says so', async () => {
     await open({ kind: 'rogue' });
     expect(screen.getByText('This is not your Hatchlock.')).toBeTruthy();
+  });
+});
+
+describe('messages', () => {
+  it('asks to update both sides when the extension and the app speak other protocol versions', () => {
+    expect(messageOf('PROTO_MISMATCH')).toBe(
+      'This extension and the Hatchlock app do not fit together. Update both to their latest versions.');
   });
 });
 
