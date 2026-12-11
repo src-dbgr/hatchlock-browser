@@ -28,6 +28,8 @@ export interface FakeInstance {
   lookalikes?: Record<string, unknown>;
   /** Answers nothing (a hung instance). */
   silent?: boolean;
+  /** Answers after this many milliseconds (a slow instance). */
+  delayMs?: number;
 }
 
 const ascii = (s: string) => Buffer.from(s, 'ascii');
@@ -325,6 +327,12 @@ class FakePort implements NativePort {
       }
       const answer = connection.handle(m.message as Msg);
       if (answer === null) return;
+      const delay = connection.instance.delayMs ?? 0;
+      if (delay > 0) {
+        const instance = m.instance;
+        setTimeout(() => this.emit({ instance, message: answer }), delay);
+        return;
+      }
       let label = m.instance;
       if (app.misrouteNext !== null && app.misrouteNext.from === m.instance) {
         label = app.misrouteNext.to; // a broken relay: the answer of one instance under the name of another

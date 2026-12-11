@@ -101,6 +101,11 @@ export class Bridge {
   /** The `connectAll` calls under way; a pairing waits for them before it takes an instance's channel. */
   private readonly connectingAll = new Set<Promise<unknown>>();
   private pairingLink: { readonly instance: string; readonly port: InstancePort; pending: PendingPairing } | null = null;
+  /**
+   * The instance a pairing has taken, from the start of `pairBegin` until its session is opening (registered in
+   * `connecting`) or the pairing ends: sessions keep off its channel meanwhile.
+   */
+  private pairingInstance: string | null = null;
   private readonly timeoutMs: number;
   /** How many native ports (relay processes) this bridge has opened, for the tests and the cost note. */
   relayStarts = 0;
@@ -221,7 +226,7 @@ export class Bridge {
       if (pairing === null) {
         return Promise.resolve({ instance, session: null, failure: 'UNPAIRED' });
       }
-      if (this.pendingPairing !== null && this.pairingLink?.instance === instance) {
+      if (this.reservedForPairing(instance)) {
         return Promise.resolve({ instance, session: null, failure: 'PAIRING_BUSY' });
       }
       const running = this.connecting.get(instance);
@@ -235,11 +240,21 @@ export class Bridge {
     }));
   }
 
+  private reservedForPairing(instance: string): boolean {
+    if (this.pairingLink !== null && this.pairingLink.port.closed) {
+      this.pairingLink = null;
+      this.pairingInstance = null;
+    }
+    return this.pairingInstance === instance;
+  }
+
   private async connect(instance: string, key: CryptoKey, pairingId: string): Promise<Connection> {
     this.dropLink(instance);
     try {
-      // a channel nobody owns (the one *Open Hatchlock* attached for a moment) is taken up, not attached twice
-      const port = this.port().channel(instance) ?? await this.attach(instance);
+      // a channel nobody owns (the one *Open Hatchlock* attached for a moment) is taken up, not attached twice;
+      // one that a session or the pairing owns never is
+      const existing = this.port().channel(instance);
+      const port = existing !== undefined && !this.owns(existing) ? existing : await this.attach(instance);
       const link: Link = { port, session: null };
       this.links.set(instance, link);
       port.onClose(() => {
@@ -334,6 +349,7 @@ export class Bridge {
       throw new BridgeFailure('LOCKED');
     }
     this.cancelPairing();
+    this.pairingInstance = target.instance; // at once: a view from now on keeps off this instance
     await Promise.allSettled([...this.connectingAll]); // sessions being opened finish first, then make way
     this.dropLink(target.instance);
     const port = this.port().channel(target.instance) ?? await this.attach(target.instance);
@@ -349,6 +365,7 @@ export class Bridge {
       return pending;
     } catch (e) {
       port.close();
+      this.pairingInstance = null;
       throw e;
     }
   }
@@ -400,16 +417,26 @@ export class Bridge {
         this.links.delete(link.instance);
       }
     });
-    try {
-      entry.session = await Session.open(link.port, key, pairingId, link.instance, this.options.caller);
-    } catch {
-      this.dropLink(link.instance); // paired; the next view opens a session
-    }
+    // the session opening is registered before the instance is released: a view in this round trip waits for it
+    // instead of dropping the channel it is opened on
+    const opening = (async (): Promise<Connection> => {
+      try {
+        entry.session = await Session.open(link.port, key, pairingId, link.instance, this.options.caller);
+        return { instance: link.instance, session: entry.session, failure: null };
+      } catch (e) {
+        this.dropLink(link.instance); // paired; the next view opens a session
+        return { instance: link.instance, session: null, failure: e instanceof BridgeFailure ? e.code : PROTOCOL };
+      }
+    })().finally(() => this.connecting.delete(link.instance));
+    this.connecting.set(link.instance, opening);
+    this.pairingInstance = null;
+    await opening;
   }
 
   cancelPairing(): void {
     this.pairingLink?.port.close();
     this.pairingLink = null;
+    this.pairingInstance = null;
   }
 
   // ------------------------------------------------------------------ disconnect

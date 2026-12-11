@@ -561,12 +561,61 @@ describe('attaches that overlap', () => {
     await paired();
     const status = await bridge.status();
     const opening = bridge.connectAll(status);
+    await settle(); // the view is opening its session before the pairing starts
     const pending = await bridge.pairBegin(status, 'Chrome', 'Chrome');
     expect(pending.attemptsLeft).toBe(3);
     await opening;
     expect(app.attaches).toBe(2);
     await bridge.pairConfirm('482913');
     expect(bridge.session(A)?.alive).toBe(true);
+  });
+});
+
+describe('pairing and views at the same time', () => {
+  beforeEach(async () => {
+    app.addInstance(A, 'UNLOCKED', [{ title: 'A', username: 'u', password: 'p', host: 'example.com',
+      matchedHost: 'example.com', match: 'exact' }], 'A');
+    await paired(); // re-pairing: a key is stored already
+  });
+
+  it('a view during pair.begin keeps off the pairing\'s channel and its attach', async () => {
+    const status = await bridge.status();
+    const begin = bridge.pairBegin(status, 'Chrome', 'Chrome');
+    const during = bridge.connectAll(status);
+    expect((await during).map((c) => c.failure)).toEqual(['PAIRING_BUSY']);
+    await begin;
+    expect(app.sessionsOpened).toBe(0); // no hello on the pairing's channel
+    expect((await bridge.connectAll(status)).map((c) => c.failure)).toEqual(['PAIRING_BUSY']);
+    await bridge.pairConfirm('482913');
+    expect(bridge.session(A)?.alive).toBe(true);
+    expect((await bridge.candidates(bridge.session(A)!, PAGE)).vault).toBe('A');
+    expect(app.detaches).toEqual([]);
+  });
+
+  it('a view while pair.confirm opens the session waits for it and keeps its channel', async () => {
+    const status = await bridge.status();
+    await bridge.pairBegin(status, 'Chrome', 'Chrome');
+    app.instances.get(A)!.delayMs = 30;
+    const confirm = bridge.pairConfirm('482913');
+    const sentHello = () => app.ports[0]!.sent.some((m) => (m.message as { type?: string } | undefined)?.type === 'hello');
+    for (let i = 0; i < 100 && !sentHello(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(sentHello()).toBe(true);
+    const views: Connection[] | null = await bridge.connectAll(status); // in the hello's round trip
+    await confirm;
+    expect(views?.map((c) => c.failure)).toEqual([null]);
+    expect(views?.[0]?.session).toBe(bridge.session(A));
+    expect(bridge.session(A)?.alive).toBe(true);
+    expect(app.sessionsOpened).toBe(1);
+    expect(app.detaches).toEqual([]);
+  });
+
+  it('a cancelled pairing frees its instance for views', async () => {
+    const status = await bridge.status();
+    await bridge.pairBegin(status, 'Chrome', 'Chrome');
+    bridge.cancelPairing();
+    expect((await bridge.connectAll(status)).map((c) => c.failure)).toEqual([null]);
   });
 });
 
