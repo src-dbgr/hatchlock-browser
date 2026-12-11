@@ -3,7 +3,8 @@
  * written by the app's BridgeVectorsTest from the app's implementation; the app's repository holds the same file.
  * Every vector is checked against this implementation: the key derivation and hello MAC, the nonces, sealing and
  * opening, the secret frame, the pairing key of the `paired` answer, a whole exchange from `pair.begin` to `unpair`
- * byte for byte, and every message the extension must refuse.
+ * byte for byte, the same with two instances over the relay's one native port, the relay's refusals, and every
+ * message the extension must refuse.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -35,6 +36,15 @@ interface Step {
 interface SessionEnd {
   name: string; receiver: 'app' | 'extension'; afterStep: number; message: string; expect?: string;
 }
+interface RelayStep {
+  name: string; instance: string | null; appRandom: string[]; send: string; receive: string; sequence?: number;
+  requestPlaintext?: string; answerPlaintext?: string;
+}
+interface RelayVectors {
+  proto: number; caller: string; pairingId: string; pairingKey: string;
+  instances: { instance: string; extensionNonce: string; appNonce: string; sessionKey: string }[];
+  steps: RelayStep[];
+}
 interface Vectors {
   keys: KeyVector[];
   nonces: { direction: number; sequence: number; nonce: string }[];
@@ -50,6 +60,8 @@ interface Vectors {
     appNonce: string; sessionKey: string; steps: Step[];
   };
   sessionEnds: SessionEnd[];
+  relay: RelayVectors;
+  relayRefusals: { name: string; send: string; receive: string }[];
 }
 
 const FILE = new URL('./vectors/bridge-vectors.json', import.meta.url);
@@ -85,21 +97,23 @@ async function failure(promise: Promise<unknown>): Promise<string> {
   return 'resolved';
 }
 
-/** The extension's next n_e: the transcript's, so that its hello and everything after it are exact. */
-function nextNonce(): void {
+/** The extension's next n_e (the transcript's by default), so that its hello and everything after it are exact. */
+function nextNonce(value = T.extensionNonce): void {
   vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementationOnce((array) => {
-    (array as unknown as Uint8Array).set(unhex(T.extensionNonce));
+    (array as unknown as Uint8Array).set(unhex(value));
     return array;
   });
 }
 
 /**
- * A relay and app that answer from a script: `status` and `attach` like the relay, every other message must be the
- * next expected request, byte for byte, and gets the scripted answer.
+ * A relay and app that answer from a script: `status`, `attach` and `detach` like the relay (protocol 2), every
+ * instance message must carry the next expected request, byte for byte, and gets the scripted answer in the
+ * envelope of the transcript's instance.
  */
 class Script {
   readonly mismatches: string[] = [];
   readonly ports: ScriptedPort[] = [];
+  readonly detached: string[] = [];
 
   constructor(readonly exchanges: { request: string; answer: string }[]) {
   }
@@ -113,7 +127,6 @@ class Script {
 
 class ScriptedPort implements NativePort {
   private messageListeners: ((m: unknown) => void)[] = [];
-  private attached = false;
   closed = false;
 
   constructor(private readonly script: Script) {
@@ -125,21 +138,29 @@ class ScriptedPort implements NativePort {
       if (this.closed) {
         return;
       }
-      if (!this.attached && message.type === 'status') {
-        this.emit({ type: 'status', state: 'RUNNING', instances: [{ instance: T.instance, state: 'UNLOCKED' }] });
-      } else if (!this.attached && message.type === 'attach') {
-        this.attached = true;
-        this.emit({ type: 'attached', instance: message.instance });
-      } else {
+      if (message.type === 'status' && message.proto === 2) {
+        this.emit({ type: 'status', proto: 2, state: 'RUNNING', instances: [{ instance: T.instance, state: 'UNLOCKED' }] });
+      } else if (message.type === 'attach' && message.proto === 2) {
+        this.emit({ type: 'attached', proto: 2, instance: message.instance });
+      } else if (message.type === 'detach' && message.proto === 2) {
+        this.script.detached.push(String(message.instance));
+        this.emit({ type: 'ok', proto: 2 });
+      } else if (message.instance === T.instance && 'message' in message) {
         const next = this.script.exchanges.shift();
+        const request = JSON.stringify(message.message);
+        if (sent !== `{"instance":"${T.instance}","message":${request}}`) {
+          this.script.mismatches.push(`not an envelope: ${sent}`);
+        }
         if (next === undefined) {
-          this.script.mismatches.push(`unexpected ${sent}`);
+          this.script.mismatches.push(`unexpected ${request}`);
           return;
         }
-        if (next.request !== sent) {
-          this.script.mismatches.push(`expected ${next.request}, sent ${sent}`);
+        if (next.request !== request) {
+          this.script.mismatches.push(`expected ${next.request}, sent ${request}`);
         }
-        this.emit(JSON.parse(next.answer));
+        this.emit({ instance: T.instance, message: JSON.parse(next.answer) });
+      } else {
+        this.script.mismatches.push(`unexpected ${sent}`);
       }
     });
   }
@@ -156,10 +177,59 @@ class ScriptedPort implements NativePort {
     // the script never ends a port by itself
   }
 
-  private emit(message: unknown): void {
+  emit(message: unknown): void {
     for (const listener of this.messageListeners) {
       listener(message);
     }
+  }
+}
+
+/**
+ * The relay vector's native port: every message the extension sends must be the next step's `send`, byte for
+ * byte, and gets that step's `receive`.
+ */
+class RelayScript implements NativePort {
+  readonly mismatches: string[] = [];
+  private messageListeners: ((m: unknown) => void)[] = [];
+  closed = false;
+  connects = 0;
+
+  constructor(readonly steps: { send: string; receive: string }[]) {
+  }
+
+  readonly connect = (): NativePort => {
+    this.connects++;
+    return this;
+  };
+
+  send(message: Record<string, unknown>): void {
+    const sent = JSON.stringify(message);
+    queueMicrotask(() => {
+      const next = this.steps.shift();
+      if (next === undefined) {
+        this.mismatches.push(`unexpected ${sent}`);
+        return;
+      }
+      if (next.send !== sent) {
+        this.mismatches.push(`expected ${next.send}, sent ${sent}`);
+      }
+      const answer = JSON.parse(next.receive) as unknown;
+      for (const listener of this.messageListeners) {
+        listener(answer);
+      }
+    });
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  onMessage(listener: (message: unknown) => void): void {
+    this.messageListeners.push(listener);
+  }
+
+  onDisconnect(): void {
+    // never ends by itself
   }
 }
 
@@ -186,6 +256,11 @@ describe('the vectors file', () => {
     expect(STEPS.map((s) => s.name)).toEqual(['pair.begin', 'pair.confirm', 'hello', 'candidates', 'secret',
       'secret (unknown ref)', 'unpair']);
     expect(V.sessionEnds.filter((v) => v.receiver === 'extension').length).toBeGreaterThanOrEqual(12);
+    expect(V.relay.proto).toBe(2);
+    expect(V.relay.instances.map((i) => i.instance)).toHaveLength(2);
+    expect(V.relay.steps.map((s) => s.name)).toEqual(['status', 'attach A', 'pair.begin (A)', 'pair.confirm (A)',
+      'hello (A)', 'attach B', 'hello (B)', 'candidates (A)', 'candidates (B)', 'secret (B)', 'detach B', 'secret (A)']);
+    expect(V.relayRefusals.length).toBeGreaterThanOrEqual(8);
   });
 });
 
@@ -308,7 +383,8 @@ describe('messages that end the session', () => {
     const hello = STEPS.indexOf(step('hello'));
     const broken = STEPS[v.afterStep + 1]!;
     const script = new Script([...exchanges(hello, v.afterStep), { request: broken.request, answer: v.message }]);
-    const port = new RelayPort(script.connect, 1000);
+    const relay = new RelayPort(script.connect, 1000);
+    const port = await relay.attach(T.instance);
     const kp = await importPairingKey(unhex(T.pairingKey));
     nextNonce();
     if (broken.name === 'hello') {
@@ -325,7 +401,105 @@ describe('messages that end the session', () => {
       expect(session.alive).toBe(false);
     }
     expect(port.closed).toBe(true);
-    expect(script.ports.every((p) => p.closed)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(script.detached).toEqual([T.instance]); // the relay drops that instance's connection, the port stays
+    expect(relay.closed).toBe(false);
     expect(script.mismatches).toEqual([]);
+  });
+});
+
+describe('two instances over the relay\'s one port', () => {
+  const R = V.relay;
+  const [IA, IB] = R.instances;
+  const PAGE_R = PAGE;
+
+  it('replays pairing, two sessions, lookups, secrets and a detach, every message byte for byte', async () => {
+    const relay = new RelayScript(R.steps.map((s) => ({ send: s.send, receive: s.receive })));
+    const store = memoryPairingStore();
+    const bridge = new Bridge({ connect: relay.connect, caller: R.caller, store, timeoutMs: 1000 });
+    const status = await bridge.status();
+    expect(status).toEqual({ state: 'RUNNING', instances: [{ instance: IA!.instance, state: 'UNLOCKED' },
+      { instance: IB!.instance, state: 'UNLOCKED' }] });
+    await bridge.pairBegin(status, 'Chrome', 'Chrome');
+    nextNonce(IA!.extensionNonce);
+    const confirm = JSON.parse(R.steps.find((s) => s.name === 'pair.confirm (A)')!.send) as { message: { code: string } };
+    await bridge.pairConfirm(confirm.message.code);
+    expect(store.current?.pairingId).toBe(R.pairingId);
+    nextNonce(IB!.extensionNonce);
+    const connections = await bridge.connectAll(status);
+    expect(connections.map((c) => c.failure)).toEqual([null, null]);
+    const a = bridge.session(IA!.instance)!;
+    const b = bridge.session(IB!.instance)!;
+    const refA = (await bridge.candidates(a, PAGE_R)).candidates[0]!.ref;
+    const refB = (await bridge.candidates(b, PAGE_R)).candidates[0]!.ref;
+    const secretB = await bridge.secret(b, refB, PAGE_R, 'password');
+    expect(new TextDecoder().decode(secretB.secret.value)).toBe('github-password');
+    secretB.wipe();
+    b.end(); // the session with B ends: its instance is detached, A's session goes on
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const secretA = await bridge.secret(a, refA, PAGE_R, 'password');
+    expect(new TextDecoder().decode(secretA.secret.value)).toBe('github-password');
+    secretA.wipe();
+    expect(relay.mismatches).toEqual([]);
+    expect(relay.steps).toEqual([]);
+    expect(relay.connects).toBe(1);
+  });
+
+  it('opens each sealed answer under its own instance\'s key only', async () => {
+    for (const s of R.steps.filter((x) => x.sequence !== undefined)) {
+      const answer = JSON.parse(s.receive) as { instance: string; message: { c: string } };
+      expect(answer.instance).toBe(s.instance);
+      for (const i of R.instances) {
+        const opened = open(await aesKey(i.sessionKey), 2, s.sequence!, fromBase64(answer.message.c)!);
+        if (i.instance === s.instance) {
+          expect(hex(await opened)).toBe(s.answerPlaintext);
+        } else {
+          await expect(opened).rejects.toThrow();
+        }
+      }
+    }
+  });
+
+  it('fails an answer of one instance taken in under another', async () => {
+    // B's first sealed answer, delivered under A's name in place of A's: it does not open under A's key
+    const steps = R.steps.map((s) => ({ send: s.send, receive: s.receive }));
+    const at = R.steps.findIndex((s) => s.name === 'candidates (A)');
+    const forB = JSON.parse(R.steps.find((s) => s.name === 'candidates (B)')!.receive) as { message: unknown };
+    steps[at] = { send: steps[at]!.send, receive: JSON.stringify({ instance: IA!.instance, message: forB.message }) };
+    const relay = new RelayScript([...steps.slice(0, at + 1),
+      { send: `{"type":"detach","proto":2,"instance":"${IA!.instance}"}`, receive: '{"type":"ok","proto":2}' }]);
+    const store = memoryPairingStore();
+    const bridge = new Bridge({ connect: relay.connect, caller: R.caller, store, timeoutMs: 1000 });
+    const status = await bridge.status();
+    await bridge.pairBegin(status, 'Chrome', 'Chrome');
+    nextNonce(IA!.extensionNonce);
+    const confirm = JSON.parse(R.steps.find((s) => s.name === 'pair.confirm (A)')!.send) as { message: { code: string } };
+    await bridge.pairConfirm(confirm.message.code);
+    nextNonce(IB!.extensionNonce);
+    await bridge.connectAll(status);
+    expect(await failure(bridge.candidates(bridge.session(IA!.instance)!, PAGE_R))).toBe('SESSION_ENDED');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(relay.mismatches).toEqual([]);
+    expect(relay.steps).toEqual([]); // A was detached, nothing else was sent
+    expect(bridge.session(IB!.instance)?.alive).toBe(true);
+  });
+
+  it.each(V.relayRefusals.map((v) => [v.name, v] as const))('the relay refuses %s', (_, v) => {
+    const answer = JSON.parse(v.receive) as Record<string, unknown>;
+    if ('message' in answer) {
+      // an instance message: in that instance's envelope, without proto
+      expect(Object.keys(answer)).toEqual(['instance', 'message']);
+      expect(answer.message).toEqual({ type: 'error', error: 'NOT_ATTACHED' });
+    } else {
+      expect(answer.proto).toBe(2);
+      expect(['error', 'ok']).toContain(answer.type);
+    }
+  });
+
+  it('turns the relay\'s PROTO_MISMATCH into a clear failure', async () => {
+    const refusal = V.relayRefusals.find((v) => v.name === 'no proto (the first protocol)')!;
+    const relay = new RelayScript([{ send: '{"type":"status","proto":2}', receive: refusal.receive }]);
+    const bridge = new Bridge({ connect: relay.connect, caller: R.caller, store: memoryPairingStore(), timeoutMs: 1000 });
+    expect(await failure(bridge.status())).toBe('PROTO_MISMATCH');
   });
 });

@@ -31,6 +31,13 @@ async function code(error: Promise<unknown>): Promise<string> {
   return 'resolved';
 }
 
+/** Lets the fake relay handle what was sent (each message is one microtask away). */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve();
+  }
+}
+
 async function connect(): Promise<Connection[]> {
   return bridge.connectAll(await bridge.status());
 }
@@ -75,10 +82,13 @@ describe('status and start', () => {
     expect(await code(bridge.status())).toBe('PROTOCOL');
   });
 
-  it('opens the UI of a locked instance through its own port', async () => {
+  it('opens the UI of a locked instance through a channel of its own, detached afterwards', async () => {
     app.addInstance(A, 'LOCKED');
     expect(await bridge.openApp()).toBe('opened');
     expect(app.opened).toBe(1);
+    await settle();
+    expect(app.detaches).toEqual([A]);
+    expect(app.ports).toHaveLength(1);
   });
 
   it('times out when the relay does not answer', async () => {
@@ -164,7 +174,8 @@ describe('sessions', () => {
     // what went over the wire: only scheme, host and port of the page, never a URL or a path
     expect(app.requests[0]).toEqual({ type: 'candidates', scheme: 'https', host: 'example.com', port: 443 });
     // the relay saw nothing in clear after hello
-    const wire = app.ports.flatMap((p) => p.sent).filter((m) => 's' in m);
+    const wire = app.ports.flatMap((p) => p.sent).map((m) => m.message).filter((m): m is Record<string, unknown> =>
+      typeof m === 'object' && m !== null && 's' in m);
     expect(wire.length).toBeGreaterThan(0);
     expect(JSON.stringify(wire)).not.toContain('example.com');
   });
@@ -262,7 +273,7 @@ describe('sessions', () => {
 
   it('ends when the relay says detached', async () => {
     const session = (await connect())[0]!.session!;
-    app.portOf(A)!.detach();
+    app.portOf(A)!.detach(A);
     await Promise.resolve();
     expect(session.alive).toBe(false);
     expect(await code(bridge.candidates(session, PAGE))).toBe('SESSION_ENDED');
@@ -307,7 +318,7 @@ describe('sessions', () => {
 });
 
 describe('several instances', () => {
-  it('opens one port and one session per unlocked instance', async () => {
+  it('opens one port for all of them and one session per unlocked instance', async () => {
     app.addInstance(A, 'UNLOCKED', [{ title: 'Work', username: 'w', password: 'p', host: 'example.com',
       matchedHost: 'example.com', match: 'exact' }], 'Work');
     app.addInstance(B, 'UNLOCKED', [{ title: 'Home', username: 'h', password: 'q', host: 'example.com',
@@ -316,7 +327,8 @@ describe('several instances', () => {
     await paired();
     const connections = await connect();
     expect(connections.map((c) => [c.instance, c.failure])).toEqual([[A, null], [B, null]]);
-    expect(app.portOf(A)).not.toBe(app.portOf(B));
+    expect(app.portOf(A)).toBe(app.portOf(B));
+    expect(app.ports).toHaveLength(1);
     const vaults = await Promise.all(connections.map((c) => bridge.candidates(c.session!, PAGE)));
     expect(vaults.map((v) => [v.vault, v.candidates[0]?.title])).toEqual([['Work', 'Work'], ['Home', 'Home']]);
     // a secret of one instance is asked of that instance's session
@@ -336,6 +348,162 @@ describe('several instances', () => {
     await connect();
     expect(bridge.session(B)).toBeNull();
     expect(bridge.session(A)).not.toBeNull();
+  });
+});
+
+describe('one relay for the browser profile', () => {
+  const C = '2222222222222222';
+  const login = (title: string) => [{ title, username: 'u', password: `pw-${title}`, host: 'example.com',
+    matchedHost: 'example.com', match: 'exact' as const }];
+
+  beforeEach(async () => {
+    app.addInstance(A, 'UNLOCKED', login('A'), 'A');
+    app.addInstance(B, 'UNLOCKED', login('B'), 'B');
+    app.addInstance(C, 'UNLOCKED', login('C'), 'C');
+  });
+
+  it('serves status, pairing, open and every session over one native port: one relay process', async () => {
+    await bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome');
+    await bridge.pairConfirm('482913');
+    const connections = await connect();
+    expect(connections.map((c) => c.failure)).toEqual([null, null, null]);
+    for (const c of connections) {
+      expect((await bridge.candidates(c.session!, PAGE)).vault).toBe(c.instance === A ? 'A' : c.instance === B ? 'B' : 'C');
+    }
+    app.lock(C);
+    await bridge.openApp();
+    await bridge.status();
+    expect(app.ports).toHaveLength(1);
+    expect(app.relaysRunning).toBe(1);
+    expect(bridge.relayStarts).toBe(1);
+    // before: one port for status and open, one per instance, one for the pairing, one for open: 3 + 3 here
+  });
+
+  it('shares one attach between views that overlap', async () => {
+    await paired();
+    const status = await bridge.status();
+    const [first, second] = await Promise.all([bridge.connectAll(status), bridge.connectAll(status)]);
+    expect(first.map((c) => c.failure)).toEqual([null, null, null]);
+    expect(second.map((c) => c.session)).toEqual(first.map((c) => c.session));
+    expect(app.attaches).toBe(3);
+    expect(app.sessionsOpened).toBe(3);
+  });
+
+  it('a detach of one instance (lock, quit) leaves the others alone', async () => {
+    await paired();
+    const connections = await connect();
+    app.portOf(B)!.detach(B);
+    await settle();
+    expect(bridge.session(B)).toBeNull();
+    for (const instance of [A, C]) {
+      const session = bridge.session(instance)!;
+      expect((await bridge.candidates(session, PAGE)).candidates[0]?.title).toBe(instance === A ? 'A' : 'C');
+    }
+    expect(connections[1]!.session!.alive).toBe(false);
+    // the next view attaches B again on the same port
+    expect((await connect()).map((c) => c.failure)).toEqual([null, null, null]);
+    expect(app.ports).toHaveLength(1);
+  });
+
+  it('a session that ends detaches its instance alone', async () => {
+    await paired();
+    await connect();
+    app.tamperNext = true;
+    expect(await code(bridge.candidates(bridge.session(A)!, PAGE))).toBe('SESSION_ENDED');
+    await settle();
+    expect(app.detaches).toEqual([A]);
+    expect(app.portOf(A)).toBeUndefined();
+    expect((await bridge.candidates(bridge.session(B)!, PAGE)).vault).toBe('B');
+  });
+
+  it('a channel that times out ends alone; the port and the other sessions stay', async () => {
+    await paired();
+    await connect();
+    app.instances.get(A)!.silent = true;
+    expect(await code(bridge.candidates(bridge.session(A)!, PAGE))).toBe('TIMEOUT');
+    expect(bridge.session(A)).toBeNull();
+    expect((await bridge.candidates(bridge.session(B)!, PAGE)).vault).toBe('B');
+    expect(app.relaysRunning).toBe(1);
+  });
+
+  it('an answer of one instance under the name of another never opens there and ends that session', async () => {
+    await paired();
+    await connect();
+    const a = bridge.session(A)!;
+    const b = bridge.session(B)!;
+    app.instances.get(B)!.silent = true; // B's request waits for its answer
+    const fromB = code(bridge.candidates(b, PAGE));
+    await settle();
+    app.misrouteNext = { from: A, to: B };
+    const fromA = code(bridge.candidates(a, PAGE));
+    // B takes A's sealed answer as its own: it does not open under B's key (I is in the key derivation)
+    expect(await fromB).toBe('SESSION_ENDED');
+    // A never gets its answer: it times out and ends; nothing of A was shown as B's
+    expect(await fromA).toBe('TIMEOUT');
+    expect(b.alive).toBe(false);
+    expect((await bridge.candidates(bridge.session(C)!, PAGE)).vault).toBe('C');
+  });
+
+  it('an answer under the name of an instance that asked nothing ends that channel', async () => {
+    await paired();
+    await connect();
+    const b = bridge.session(B)!;
+    app.misrouteNext = { from: A, to: B };
+    expect(await code(bridge.candidates(bridge.session(A)!, PAGE))).toBe('TIMEOUT');
+    expect(b.alive).toBe(false);
+    expect((await bridge.candidates(bridge.session(C)!, PAGE)).vault).toBe('C');
+  });
+
+  it('drops instance messages for an instance it has no channel for', async () => {
+    await paired();
+    await connect();
+    const port = app.portOf(A)!;
+    port.emit({ instance: '3333333333333333', message: { s: 1, c: 'AAAA' } });
+    port.emit({ instance: 42, message: {} });
+    expect((await bridge.candidates(bridge.session(A)!, PAGE)).vault).toBe('A');
+  });
+
+  it('ends a channel whose instance sends what nobody asked for', async () => {
+    await paired();
+    await connect();
+    app.portOf(A)!.emit({ instance: A, message: { type: 'error', error: 'LOCKED' } });
+    await settle();
+    expect(bridge.session(A)).toBeNull();
+    expect(bridge.session(B)?.alive).toBe(true);
+  });
+
+  it('refuses a second channel for an attached instance', async () => {
+    await paired();
+    await connect();
+    const port = (bridge as unknown as { relay: { attach(i: string): Promise<unknown> } }).relay;
+    expect(await code(port.attach(A))).toBe('ATTACHED');
+  });
+});
+
+describe('the protocol version', () => {
+  it('fails clearly against a relay of the first protocol', async () => {
+    app.oldRelay = true;
+    expect(await code(bridge.status())).toBe('PROTO_MISMATCH');
+    expect(app.ports[0]!.closed).toBe(true);
+  });
+
+  it('fails clearly against a relay that names another version', async () => {
+    app.relayProto = 3;
+    expect(await code(bridge.status())).toBe('PROTO_MISMATCH');
+    app.relayProto = 2;
+    expect(await bridge.status()).toEqual({ state: 'NOT_RUNNING' });
+    expect(bridge.relayStarts).toBe(2);
+  });
+
+  it('sends proto 2 with every request of the relay\'s own and nothing else', async () => {
+    app.addInstance(A, 'UNLOCKED');
+    await paired();
+    await connect();
+    const sent = app.ports[0]!.sent;
+    expect(sent[0]).toEqual({ type: 'status', proto: 2 });
+    expect(sent[1]).toEqual({ type: 'attach', proto: 2, instance: A });
+    expect(Object.keys(sent[2]!)).toEqual(['instance', 'message']);
+    expect(sent[2]!.message).toMatchObject({ type: 'hello', instance: A });
   });
 });
 

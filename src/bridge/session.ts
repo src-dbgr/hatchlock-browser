@@ -1,9 +1,10 @@
 /**
- * One encrypted session with one instance (concept 4.2, 4.3; API.md "Sealed messages"), on a port that is
- * attached to that instance. `hello` checks the app's MAC; every later message is sealed with AES-256-GCM under
+ * One encrypted session with one instance (concept 4.2, 4.3; API.md "Sealed messages"), on that instance's channel
+ * of the relay port. `hello` checks the app's MAC; every later message is sealed with AES-256-GCM under
  * K_enc with the nonce `dir || s`, and each direction accepts only the next sequence number. Any failure (a clear
  * answer, a wrong sequence number, a message that does not open, a malformed frame) ends the session and closes
- * its port, so the app ends its side as well; the next request opens a new session.
+ * its channel (the relay detaches that instance alone), so the app ends its side as well; the next request opens a
+ * new session. The session keys are bound to the instance, so a message of another instance never opens here.
  */
 
 import {
@@ -12,7 +13,7 @@ import {
 } from './crypto';
 import { parseSecretFrame, SECRET_FRAME, type SecretValue } from './frames';
 import {
-  BridgeFailure, PROTOCOL, ROGUE, errorCode, isObject, throwIfError, type Message, type RelayPort,
+  BridgeFailure, PROTOCOL, ROGUE, errorCode, isObject, throwIfError, type InstancePort, type Message,
 } from './relay';
 
 export const INSTANCE_HANDLE = /^[0-9a-f]{16}$/;
@@ -32,7 +33,7 @@ export class Session {
   private ended = false;
   private chain: Promise<unknown> = Promise.resolve();
 
-  private constructor(private readonly port: RelayPort, private key: CryptoKey | null,
+  private constructor(private readonly port: InstancePort, private key: CryptoKey | null,
     readonly instance: string) {
     port.onClose(() => this.end());
   }
@@ -42,9 +43,9 @@ export class Session {
    * the MAC. A clear error answer rejects with its code (UNPAIRED, NO_ACCESS, LOCKED, WRONG_INSTANCE …); a MAC that
    * does not verify with ROGUE ("This is not your Hatchlock") and closes the port.
    */
-  static async open(port: RelayPort, kp: CryptoKey, pairingId: string, instance: string,
+  static async open(port: InstancePort, kp: CryptoKey, pairingId: string, instance: string,
     caller: string): Promise<Session> {
-    if (!INSTANCE_HANDLE.test(instance) || !PAIRING_ID.test(pairingId)) {
+    if (!INSTANCE_HANDLE.test(instance) || !PAIRING_ID.test(pairingId) || port.instance !== instance) {
       throw new BridgeFailure(PROTOCOL);
     }
     const ne = randomBytes(NONCE_BYTES);

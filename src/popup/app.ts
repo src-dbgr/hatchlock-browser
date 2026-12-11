@@ -37,6 +37,7 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   CONFIRM_IN_APP: 'err_confirmInApp',
   REPROMPT: 'err_reprompt',
   RATE_LIMITED: 'err_rateLimited',
+  BUSY: 'err_rateLimited',
   FORM_HIDDEN: 'err_formHidden',
   NO_FORM: 'err_noForm',
   NO_CODE_FIELD: 'err_noCodeField',
@@ -51,6 +52,7 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   NOT_INSTALLED: 'err_notInstalled',
   START_FAILED: 'err_startFailed',
   MEMORY_LOW: 'err_memoryLow',
+  PROTO_MISMATCH: 'err_protoMismatch',
   FILL_LOGINS_OFF: 'err_fillLoginsOff',
   FILL_CODES_OFF: 'err_fillCodesOff',
 };

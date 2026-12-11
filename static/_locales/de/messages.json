@@ -106,6 +106,9 @@
   "err_memoryLow": {
     "message": "Hatchlock hat zu wenig Arbeitsspeicher. Starten Sie Hatchlock neu."
   },
+  "err_protoMismatch": {
+    "message": "Diese Erweiterung und die Hatchlock-App passen nicht zusammen. Aktualisieren Sie beide auf die neueste Version."
+  },
   "err_fillLoginsOff": {
     "message": "Das Ausfüllen von Logins ist in den Einstellungen dieser Erweiterung ausgeschaltet."
   },

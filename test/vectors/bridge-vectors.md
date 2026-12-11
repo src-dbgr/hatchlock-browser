@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `ac9e5375c37e695eadc9c396b7e8e53b36cf872c8fb6d8e49eb15fda565351c8`
+SHA-256: `c97021623e63a193f157e0f0cdd50a0a7fea0676410bda35ab8a4f8b9d4879eb`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -36,6 +36,8 @@ and `envelope` are the exact text of one protocol message (JSON as sent, byte fo
 | `invalidPairingKeys` | `key` values the extension must refuse (it then fails with `PROTOCOL` and stores nothing) |
 | `transcript` | one whole connection from `pair.begin` to `unpair`, see below |
 | `sessionEnds` | messages that end the session, see below |
+| `relay` | pairing, two sessions, lookups and secrets with two instances over the relay's one native port, see below |
+| `relayRefusals` | requests the relay refuses (another protocol version, an unknown request, a message to an instance that is not attached) and its exact answers |
 
 ## Transcript
 
@@ -58,3 +60,16 @@ steps) and the side that receives `message`:
   instead of the app's answer. It must fail with `expect`: `SESSION_ENDED` for a broken sealed
   answer, `ROGUE` for a hello MAC that does not verify, `PROTOCOL` for a malformed hello answer;
   and it closes its port.
+
+## Relay
+
+`relay` is one native port of the extension to the relay (protocol `proto`, 2) with two live
+instances, as `instances` lists them (`extensionNonce`, `appNonce` and `sessionKey` of each one's
+session; `pairingId` and `pairingKey` are the one pairing both instances know). Each step has the
+native message the extension `send`s and the one it `receive`s in answer, both exact. `instance`
+names the instance the step is addressed to (`null` for a request of the relay's own:
+`status`, `attach`, `detach`), and `appRandom` the random bytes that instance draws for it. An
+instance message is `{"instance":"<I>","message":<m>}` in both directions: `m` is what crosses
+the instance's socket, unchanged; the relay's own requests and answers carry `"proto":2`. Sealed
+steps add `sequence`, `requestPlaintext` and `answerPlaintext`; every sealed message opens under
+its own instance's `sessionKey` only. After `detach B` the session with A goes on.

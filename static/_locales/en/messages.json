@@ -110,6 +110,9 @@
   "err_memoryLow": {
     "message": "Hatchlock is low on memory. Restart Hatchlock."
   },
+  "err_protoMismatch": {
+    "message": "This extension and the Hatchlock app do not fit together. Update both to their latest versions."
+  },
   "err_fillLoginsOff": {
     "message": "Filling logins is turned off in the settings of this extension."
   },
