@@ -391,6 +391,13 @@ export class FakeHatchlock {
     this.instances.get(handle)!.state = 'LOCKED';
   }
 
+  /** Forgets every session, as the app does when it removes a pairing: the next sealed request gets NO_SESSION. */
+  dropSessions(): void {
+    for (const connection of this.connections) {
+      connection.session = null;
+    }
+  }
+
   portOf(handle: string): FakePort | undefined {
     return this.ports.find((p) => !p.closed && p.connection?.instance.handle === handle);
   }
