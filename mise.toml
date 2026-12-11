@@ -1,0 +1,3 @@
+# Tool versions for this project - used locally (mise install) and in CI (jdx/mise-action)
+[tools]
+node = "26.13.1"

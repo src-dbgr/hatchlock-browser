@@ -1,0 +1,33 @@
+{
+  "name": "hatchlock-browser",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The browser extension of Hatchlock: fills logins from the local Hatchlock app on your click",
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/package.mjs",
+    "check": "npm run typecheck && npm run lint && npm run test && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@testing-library/dom": "10.4.2",
+    "@types/chrome": "0.3.10",
+    "@types/node": "26.6.11",
+    "esbuild": "0.28.2",
+    "eslint": "10.16.0",
+    "fake-indexeddb": "6.2.9",
+    "globals": "17.15.0",
+    "jsdom": "31.0.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2"
+  }
+}

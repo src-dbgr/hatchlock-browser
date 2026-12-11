@@ -1,0 +1,202 @@
+// @vitest-environment jsdom
+import { fireEvent, screen, waitFor } from '@testing-library/dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Popup } from '../src/popup/app';
+import type { CandidateView, Request, Response, View } from '../src/shared/messages';
+
+const A = '0123456789abcdef';
+const page = { origin: 'https://example.com', scheme: 'https' as const, host: 'example.com', port: 443 };
+
+function candidate(over: Partial<CandidateView> = {}): CandidateView {
+  return { instance: A, ref: 'ref-1', title: 'Example', username: 'ann', matchedHost: 'example.com', match: 'exact',
+    reprompt: false, hasTotp: false, ...over };
+}
+
+function readyView(candidates: CandidateView[], over: Partial<Extract<View, { kind: 'ready' }>> = {}): View {
+  return { kind: 'ready', page, pageProblem: null, vaults: [{ instance: A, vault: 'Personal', candidates,
+    truncated: false }], locked: 0, noAccess: 0, lookupProblem: null, ...over };
+}
+
+let requests: Request[];
+let answer: (request: Request) => Response;
+let close: ReturnType<typeof vi.fn<() => void>>;
+
+async function open(view: View): Promise<void> {
+  const first = answer;
+  answer = (request) => (request.type === 'view' ? { view } : first(request));
+  document.body.innerHTML = '<main id="app"></main>';
+  const popup = new Popup({ root: document.getElementById('app')!, tabId: 3, close,
+    send: async (request) => {
+      requests.push(request);
+      return answer(request);
+    } });
+  await popup.start();
+}
+
+beforeEach(() => {
+  requests = [];
+  answer = () => ({});
+  close = vi.fn<() => void>();
+});
+
+describe('status states', () => {
+  it('asks for the view of the current tab', async () => {
+    await open({ kind: 'locked' });
+    expect(requests[0]).toEqual({ type: 'view', tabId: 3 });
+  });
+
+  it('not running: offers Start Hatchlock', async () => {
+    await open({ kind: 'not-running' });
+    expect(screen.getByText('Hatchlock is not running.')).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'failed', code: 'START_FAILED' }, view: { kind: 'not-running' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Start Hatchlock' }));
+    await screen.findByText(/could not be started from the browser/);
+    expect(requests.at(-1)).toEqual({ type: 'start' });
+  });
+
+  it('locked: offers Open Hatchlock and never a passphrase field', async () => {
+    await open({ kind: 'locked' });
+    expect(screen.getByText('Hatchlock is locked.')).toBeTruthy();
+    expect(document.querySelector('input')).toBeNull();
+    answer = () => ({ outcome: { kind: 'done', what: 'opened' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open Hatchlock' }));
+    await screen.findByText('Hatchlock opened its window in your browser.');
+    expect(requests.at(-1)).toEqual({ type: 'open-app' });
+  });
+
+  it('no host: explains the setup', async () => {
+    await open({ kind: 'no-host' });
+    expect(screen.getByText('Hatchlock\'s browser connection is not set up.')).toBeTruthy();
+  });
+
+  it('revoked: Connect again and Forget, nothing deleted by itself', async () => {
+    await open({ kind: 'revoked' });
+    expect(screen.getByText('This browser is no longer connected to Hatchlock.')).toBeTruthy();
+    expect(requests.map((r) => r.type)).toEqual(['view']);
+    answer = () => ({ outcome: { kind: 'done', what: 'forgotten' }, view: { kind: 'unpaired' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Forget' }));
+    await screen.findByText('Connect this browser to Hatchlock.');
+  });
+
+  it('rogue host: says so', async () => {
+    await open({ kind: 'rogue' });
+    expect(screen.getByText('This is not your Hatchlock.')).toBeTruthy();
+  });
+});
+
+describe('pairing', () => {
+  it('begins, takes the 6-digit code, shows wrong codes, and lands on the list', async () => {
+    await open({ kind: 'unpaired' });
+    answer = () => ({ view: { kind: 'pairing', expires: '2026-12-10T10:02:00Z', attemptsLeft: 3 } });
+    fireEvent.click(screen.getByRole('button', { name: 'Connect to Hatchlock' }));
+    const input = await screen.findByLabelText('Code');
+    expect(requests.at(-1)).toEqual({ type: 'pair-begin' });
+    answer = () => ({ outcome: { kind: 'failed', code: 'WRONG_CODE', attemptsLeft: 2 },
+      view: { kind: 'pairing', expires: '2026-12-10T10:02:00Z', attemptsLeft: 2 } });
+    fireEvent.input(input, { target: { value: '111111' } });
+    fireEvent.submit(input.closest('form')!);
+    await screen.findByText('Wrong code. 2 attempts left.');
+    expect(requests.at(-1)).toEqual({ type: 'pair-confirm', code: '111111' });
+    answer = () => ({ view: readyView([candidate()]) });
+    fireEvent.input(screen.getByLabelText('Code'), { target: { value: '482913' } });
+    fireEvent.submit(screen.getByLabelText('Code').closest('form')!);
+    await screen.findByText('Example');
+  });
+
+  it('does not send a code that is not 6 digits', async () => {
+    await open({ kind: 'pairing', expires: 'x', attemptsLeft: 3 });
+    fireEvent.input(screen.getByLabelText('Code'), { target: { value: '12a' } });
+    fireEvent.submit(screen.getByLabelText('Code').closest('form')!);
+    expect(requests.map((r) => r.type)).toEqual(['view']);
+  });
+});
+
+describe('candidates', () => {
+  it('lists title, username and the matched host, and fills an exact match with one click', async () => {
+    await open(readyView([candidate(), candidate({ ref: 'ref-2', title: 'Other', username: 'bob',
+      matchedHost: 'www.example.com' })]));
+    expect(screen.getByText('ann')).toBeTruthy();
+    expect(screen.getByText('from www.example.com')).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fill' })[0]!);
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(requests.at(-1)).toEqual({ type: 'fill', instance: A, ref: 'ref-1', confirmed: false });
+  });
+
+  it('a site match needs a confirmation that names both hosts', async () => {
+    await open(readyView([candidate({ matchedHost: 'accounts.example.com', match: 'site' })],
+      { page: { ...page, host: 'sites.example.com', origin: 'https://sites.example.com' } }));
+    expect(screen.getByText('Other addresses of this site')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    expect(requests.map((r) => r.type)).toEqual(['view']);
+    screen.getByText('Fill the login of accounts.example.com into sites.example.com?');
+    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(requests.at(-1)).toEqual({ type: 'fill', instance: A, ref: 'ref-1', confirmed: true });
+  });
+
+  it('shows CONFIRM_IN_APP and REPROMPT with Open Hatchlock', async () => {
+    await open(readyView([candidate({ reprompt: true })]));
+    expect(screen.getByText('Protected')).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'failed', code: 'REPROMPT' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    await screen.findByText(/confirm it with your master passphrase in the Hatchlock app/);
+    expect(screen.getByRole('button', { name: 'Open Hatchlock' })).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'failed', code: 'CONFIRM_IN_APP' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    await screen.findByText('Confirm this in the Hatchlock app, then click again.');
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('says when the form is hidden', async () => {
+    await open(readyView([candidate()]));
+    answer = () => ({ outcome: { kind: 'failed', code: 'FORM_HIDDEN' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    await screen.findByText('The login form is hidden or covered on this page.');
+  });
+
+  it('copies and fills codes for entries with one', async () => {
+    await open(readyView([candidate({ hasTotp: true })]));
+    answer = () => ({ outcome: { kind: 'done', what: 'copied' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    await screen.findByText(/Hatchlock copied the code/);
+    expect(requests.at(-1)).toEqual({ type: 'copy-code', instance: A, ref: 'ref-1' });
+    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill code' }));
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(requests.at(-1)).toEqual({ type: 'fill-code', instance: A, ref: 'ref-1' });
+  });
+
+  it('shows vault text as text, never as markup', async () => {
+    await open(readyView([candidate({ title: '<img src=x onerror=alert(1)>' })]));
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeTruthy();
+    expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('shows punycode next to the Unicode form', async () => {
+    await open(readyView([candidate({ matchedHost: 'xn--bcher-kva.example' })]));
+    expect(screen.getByText('from bücher.example (xn--bcher-kva.example)')).toBeTruthy();
+  });
+
+  it('marks an http page, and says when nothing matches', async () => {
+    await open(readyView([], { page: { origin: 'http://example.com', scheme: 'http', host: 'example.com', port: 80 },
+      vaults: [] }));
+    expect(screen.getByText(/not encrypted/)).toBeTruthy();
+    expect(screen.getByText('No logins for example.com.')).toBeTruthy();
+  });
+
+  it('says why a page gets no candidates', async () => {
+    await open(readyView([], { page: null, pageProblem: 'unsupported' }));
+    expect(screen.getByText('Hatchlock fills only on http and https pages.')).toBeTruthy();
+  });
+
+  it('disconnects after a confirmation', async () => {
+    await open(readyView([candidate()]));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect this browser' }));
+    answer = () => ({ outcome: { kind: 'done', what: 'disconnected' }, view: { kind: 'unpaired' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    await screen.findByText('This browser is disconnected from Hatchlock.');
+    expect(requests.at(-1)).toEqual({ type: 'disconnect' });
+  });
+});

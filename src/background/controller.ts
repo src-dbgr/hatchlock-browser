@@ -1,0 +1,370 @@
+/**
+ * The background's answers to the popup (concept 7.1, 7.2). It holds the bridge, decides, and is the only part of
+ * the extension that ever sees a secret: a secret is requested only for a click in the popup, written into the
+ * page by the fill script, and dropped (its bytes wiped, its string references cleared) right after.
+ */
+
+import type { Bridge, Connection } from '../bridge/bridge';
+import { BridgeFailure, HOST_EXITED, NO_HOST, PROTOCOL } from '../bridge/relay';
+import type { FillMode, FillResult } from '../page/inject';
+import type { CandidateView, Outcome, PageInfo, PageProblem, Request, Response, VaultView, View } from '../shared/messages';
+import { pageOf, type BrowserName } from '../shared/origin';
+
+export interface TabInfo {
+  readonly active: boolean;
+  readonly url?: string | undefined;
+}
+
+export interface TabsApi {
+  get(tabId: number): Promise<TabInfo>;
+}
+
+/** Where the fill goes: the probed document (Chrome: its documentId) or the top frame of the tab (Firefox). */
+export interface InjectTarget {
+  readonly tabId: number;
+  readonly documentId?: string | undefined;
+  readonly frameId: number;
+}
+
+export interface Injector {
+  /** Injects the probe into the tab's top frame; null if the page does not allow it (browser pages, the store). */
+  probe(tabId: number): Promise<{ readonly origin: string; readonly target: InjectTarget } | null>;
+  fill(target: InjectTarget, expectedOrigin: string, mode: FillMode, write: boolean, first: string,
+    second: string): Promise<FillResult | null>;
+}
+
+interface Current {
+  readonly tabId: number;
+  readonly page: PageInfo;
+  readonly target: InjectTarget;
+  readonly candidates: ReadonlyMap<string, CandidateView>;
+}
+
+const decoder = new TextDecoder('utf-8', { fatal: true });
+
+function codeOf(e: unknown): string {
+  return e instanceof BridgeFailure ? e.code : PROTOCOL;
+}
+
+function key(instance: string, ref: string): string {
+  return `${instance}/${ref}`;
+}
+
+export class Controller {
+  private current: Current | null = null;
+  private lastTabId: number | null = null;
+
+  constructor(private readonly bridge: Bridge, private readonly tabs: TabsApi, private readonly injector: Injector,
+    private readonly browser: BrowserName) {
+  }
+
+  async handle(request: Request): Promise<Response> {
+    switch (request.type) {
+      case 'view':
+        this.lastTabId = request.tabId;
+        return { view: await this.view(request.tabId) };
+      case 'start':
+        return this.withView(this.act(async () => {
+          await this.bridge.start();
+          return 'started';
+        }));
+      case 'open-app': {
+        const outcome = await this.act(() => this.bridge.openApp());
+        return outcome === null ? {} : { outcome };
+      }
+      case 'pair-begin':
+        return this.withView(this.act(async () => {
+          await this.bridge.pairBegin(await this.bridge.status(), this.browser, this.browser);
+          return null;
+        }));
+      case 'pair-confirm':
+        return this.withView(this.act(async () => {
+          await this.bridge.pairConfirm(request.code);
+          return null;
+        }));
+      case 'pair-cancel':
+        this.bridge.cancelPairing();
+        return this.withView(Promise.resolve(null));
+      case 'fill':
+        return { outcome: await this.fill(request.instance, request.ref, request.confirmed) };
+      case 'fill-code':
+        return { outcome: await this.fillCode(request.instance, request.ref) };
+      case 'copy-code':
+        return { outcome: await this.copyCode(request.instance, request.ref) };
+      case 'disconnect': {
+        this.current = null;
+        const told = await this.bridge.disconnect();
+        return { outcome: told ? { kind: 'done', what: 'disconnected' } : { kind: 'disconnected-locally' } };
+      }
+      case 'forget':
+        this.current = null;
+        await this.bridge.forget();
+        return { outcome: { kind: 'done', what: 'forgotten' } };
+    }
+  }
+
+  private async act(action: () => Promise<'started' | 'opened' | null>): Promise<Outcome | null> {
+    try {
+      const what = await action();
+      return what === null ? null : { kind: 'done', what };
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e), ...(e instanceof BridgeFailure && e.attemptsLeft !== undefined
+        ? { attemptsLeft: e.attemptsLeft } : {}) };
+    }
+  }
+
+  private async withView(outcome: Promise<Outcome | null>): Promise<Response> {
+    const done = await outcome;
+    const view = this.lastTabId === null ? undefined : await this.view(this.lastTabId);
+    return { ...(done === null ? {} : { outcome: done }), ...(view === undefined ? {} : { view }) };
+  }
+
+  // ------------------------------------------------------------------ the popup's view
+
+  async view(tabId: number): Promise<View> {
+    this.current = null;
+    let status;
+    try {
+      status = await this.bridge.status();
+    } catch (e) {
+      const code = codeOf(e);
+      if (code === NO_HOST) {
+        return { kind: 'no-host' };
+      }
+      return code === HOST_EXITED ? { kind: 'host-failed' } : { kind: 'error', code };
+    }
+    if (status.state === 'NOT_RUNNING' || status.instances.length === 0) {
+      return { kind: 'not-running' };
+    }
+    const pending = this.bridge.pendingPairing;
+    if (pending !== null) {
+      return { kind: 'pairing', expires: pending.expires, attemptsLeft: pending.attemptsLeft };
+    }
+    if (!status.instances.some((i) => i.state === 'UNLOCKED')) {
+      return { kind: 'locked' };
+    }
+    if (!(await this.bridge.paired())) {
+      return { kind: 'unpaired' };
+    }
+    const connections = await this.bridge.connectAll(status);
+    const open = connections.filter((c): c is Connection & { session: NonNullable<Connection['session']> } =>
+      c.session !== null);
+    if (open.length === 0) {
+      return this.noSession(connections);
+    }
+    const locked = status.instances.filter((i) => i.state !== 'UNLOCKED').length
+      + connections.filter((c) => c.failure === 'LOCKED').length;
+    const noAccess = connections.filter((c) => c.failure === 'NO_ACCESS').length;
+
+    const probed = await this.probe(tabId);
+    if (probed.problem !== null) {
+      return { kind: 'ready', page: probed.page, pageProblem: probed.problem, vaults: [], locked, noAccess,
+        lookupProblem: null };
+    }
+    const page = probed.page;
+    let lookupProblem: string | null = null;
+    const vaults: VaultView[] = [];
+    for (const { session } of open) {
+      try {
+        vaults.push(await this.bridge.candidates(session, page));
+      } catch (e) {
+        lookupProblem ??= codeOf(e);
+      }
+    }
+    const candidates = new Map<string, CandidateView>();
+    for (const vault of vaults) {
+      for (const candidate of vault.candidates) {
+        candidates.set(key(candidate.instance, candidate.ref), candidate);
+      }
+    }
+    this.current = { tabId, page, target: probed.target, candidates };
+    return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem };
+  }
+
+  private noSession(connections: readonly Connection[]): View {
+    const failures = connections.map((c) => c.failure);
+    if (failures.includes('ROGUE')) {
+      return { kind: 'rogue' };
+    }
+    if (failures.includes('UNPAIRED')) {
+      return { kind: 'revoked' };
+    }
+    if (failures.length > 0 && failures.every((f) => f === 'NO_ACCESS')) {
+      return { kind: 'no-access' };
+    }
+    if (failures.length > 0 && failures.every((f) => f === 'LOCKED')) {
+      return { kind: 'locked' };
+    }
+    return { kind: 'error', code: failures.find((f) => f !== null) ?? PROTOCOL };
+  }
+
+  /**
+   * The page: the tab's URL from the tabs API, checked against the origin the document itself reports through the
+   * probe (`self.origin`, "null" for a sandboxed document). Never a URL from page content.
+   */
+  private async probe(tabId: number): Promise<
+    | { readonly page: PageInfo; readonly target: InjectTarget; readonly problem: null }
+    | { readonly page: PageInfo | null; readonly problem: PageProblem }> {
+    let tab: TabInfo;
+    try {
+      tab = await this.tabs.get(tabId);
+    } catch {
+      return { page: null, problem: 'unsupported' };
+    }
+    const page = tab.active ? pageOf(tab.url) : null;
+    if (page === null) {
+      return { page: null, problem: 'unsupported' };
+    }
+    let probe;
+    try {
+      probe = await this.injector.probe(tabId);
+    } catch {
+      probe = null;
+    }
+    if (probe === null) {
+      return { page, problem: 'unsupported' };
+    }
+    if (probe.origin !== page.origin) {
+      return { page, problem: 'origin-mismatch' };
+    }
+    return { page, target: probe.target, problem: null };
+  }
+
+  // ------------------------------------------------------------------ fill, code, copy
+
+  /** The candidate of the last view, still on the same page, with its open session. */
+  private async chosen(instance: string, ref: string) {
+    const current = this.current;
+    const candidate = current?.candidates.get(key(instance, ref));
+    if (current === null || candidate === undefined) {
+      throw new BridgeFailure('NOT_FOUND');
+    }
+    let tab: TabInfo;
+    try {
+      tab = await this.tabs.get(current.tabId);
+    } catch {
+      throw new BridgeFailure('PAGE_CHANGED');
+    }
+    if (!tab.active || pageOf(tab.url)?.origin !== current.page.origin) {
+      throw new BridgeFailure('PAGE_CHANGED');
+    }
+    const session = this.bridge.session(instance);
+    if (session === null) {
+      throw new BridgeFailure('SESSION_ENDED');
+    }
+    return { current, candidate, session };
+  }
+
+  private async check(current: Current, mode: FillMode): Promise<Extract<FillResult, { ok: true }>> {
+    let result: FillResult | null;
+    try {
+      result = await this.injector.fill(current.target, current.page.origin, mode, false, '', '');
+    } catch {
+      result = null;
+    }
+    if (result === null) {
+      throw new BridgeFailure('PAGE_CHANGED');
+    }
+    if (!result.ok) {
+      throw new BridgeFailure(result.reason);
+    }
+    return result;
+  }
+
+  private async write(current: Current, mode: FillMode, first: string, second: string): Promise<void> {
+    let result: FillResult | null;
+    try {
+      result = await this.injector.fill(current.target, current.page.origin, mode, true, first, second);
+    } catch {
+      result = null;
+    }
+    if (result === null) {
+      throw new BridgeFailure('PAGE_CHANGED');
+    }
+    if (!result.ok) {
+      throw new BridgeFailure(result.reason);
+    }
+  }
+
+  /**
+   * Fill: a `site` candidate needs the popup's confirmation naming both hosts; the form is checked before any
+   * secret is asked for; then username and password are requested, written by the fill script (which checks
+   * everything again before it writes), and dropped.
+   */
+  private async fill(instance: string, ref: string, confirmed: boolean): Promise<Outcome> {
+    try {
+      const { current, candidate, session } = await this.chosen(instance, ref);
+      if (candidate.match === 'site' && !confirmed) {
+        throw new BridgeFailure('CONFIRM_SITE');
+      }
+      const found = await this.check(current, 'login');
+      let username = '';
+      let password = '';
+      try {
+        if (found.username) {
+          const answer = await this.bridge.secret(session, ref, current.page, 'username');
+          try {
+            username = decoder.decode(answer.secret.value);
+          } finally {
+            answer.wipe();
+          }
+        }
+        if (found.password) {
+          const answer = await this.bridge.secret(session, ref, current.page, 'password');
+          try {
+            password = decoder.decode(answer.secret.value);
+          } finally {
+            answer.wipe();
+          }
+        }
+        await this.write(current, 'login', username, password);
+      } finally {
+        username = '';
+        password = '';
+      }
+      return { kind: 'done', what: 'filled' };
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e) };
+    }
+  }
+
+  /** Fill a one-time code into the field marked `autocomplete="one-time-code"`. */
+  private async fillCode(instance: string, ref: string): Promise<Outcome> {
+    try {
+      const { current, candidate, session } = await this.chosen(instance, ref);
+      if (!candidate.hasTotp) {
+        throw new BridgeFailure('NO_TOTP');
+      }
+      await this.check(current, 'code');
+      let code = '';
+      try {
+        const answer = await this.bridge.secret(session, ref, current.page, 'totp');
+        try {
+          code = decoder.decode(answer.secret.value);
+        } finally {
+          answer.wipe();
+        }
+        await this.write(current, 'code', code, '');
+      } finally {
+        code = '';
+      }
+      return { kind: 'done', what: 'filled' };
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e) };
+    }
+  }
+
+  /** Copy the code: the app puts it on the system clipboard; the extension never touches the clipboard. */
+  private async copyCode(instance: string, ref: string): Promise<Outcome> {
+    try {
+      const { current, candidate, session } = await this.chosen(instance, ref);
+      if (!candidate.hasTotp) {
+        throw new BridgeFailure('NO_TOTP');
+      }
+      await this.bridge.copyTotp(session, ref, current.page);
+      return { kind: 'done', what: 'copied' };
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e) };
+    }
+  }
+}

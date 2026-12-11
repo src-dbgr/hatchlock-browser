@@ -1,0 +1,70 @@
+// The two manifests (Chrome/Edge and Firefox) from one description. Permissions are exactly the four of the
+// concept (7.1): no host permissions, no content scripts, no externally_connectable, no web-accessible resources.
+import { readFileSync } from 'node:fs';
+
+/** The Firefox add-on id: a GUID, so nobody can claim a readable id first (README, "Extension ids"). */
+export const GECKO_ID = '{886c2afe-c3e4-4e42-aef0-1959e5d81be4}';
+
+/** The public key that fixes the id of the unpacked development build in Chromium browsers. */
+export function devKey(root) {
+  return readFileSync(new URL('keys/chrome-dev-public-key.txt', root), 'ascii').trim();
+}
+
+export const PERMISSIONS = ['nativeMessaging', 'activeTab', 'scripting', 'storage'];
+
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; "
+  + "form-action 'none'; frame-ancestors 'none'";
+
+/**
+ * @param {'chrome' | 'firefox'} target
+ * @param {{ version: string, key?: string }} options key: the development public key (Chrome only, never in a
+ *   store build)
+ */
+export function manifest(target, { version, key }) {
+  const icons = { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png', 48: 'icons/icon-48.png',
+    128: 'icons/icon-128.png' };
+  const common = {
+    manifest_version: 3,
+    name: 'Hatchlock',
+    version,
+    description: 'Fills logins from the Hatchlock app on your computer into the current page, on your click. '
+      + 'No cloud, no network.',
+    icons,
+    action: {
+      default_title: 'Hatchlock',
+      default_popup: 'popup.html',
+      default_icon: { 16: icons[16], 32: icons[32] },
+    },
+    permissions: [...PERMISSIONS],
+    // the command only opens the popup; no command fills (concept 7.2)
+    commands: {
+      _execute_action: {
+        suggested_key: { default: 'Alt+Shift+H' },
+        description: 'Open Hatchlock',
+      },
+    },
+    content_security_policy: { extension_pages: CSP },
+  };
+  if (target === 'chrome') {
+    return {
+      ...common,
+      ...(key === undefined ? {} : { key }),
+      minimum_chrome_version: '116',
+      background: { service_worker: 'background.js' },
+    };
+  }
+  if (target === 'firefox') {
+    return {
+      ...common,
+      background: { scripts: ['background.js'] },
+      browser_specific_settings: {
+        gecko: {
+          id: GECKO_ID,
+          strict_min_version: '140.0',
+          data_collection_permissions: { required: ['none'] },
+        },
+      },
+    };
+  }
+  throw new Error(`unknown target ${target}`);
+}

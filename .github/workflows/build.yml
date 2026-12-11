@@ -1,0 +1,40 @@
+name: Build
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Check and package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Node from mise.toml
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - name: Cache npm downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('package-lock.json') }}
+          restore-keys: ${{ runner.os }}-npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck, lint, test and build
+        run: npm run check
+      - name: Package for the stores
+        # builds without the development key and zips reproducibly; nothing is uploaded to a store
+        run: npm run package
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hatchlock-browser-zips
+          path: |
+            dist/hatchlock-chrome-*.zip
+            dist/hatchlock-firefox-*.zip
+            dist/hatchlock-source-*.zip
+          if-no-files-found: error
