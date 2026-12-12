@@ -37,11 +37,51 @@ export type HealthFlag = 'weak' | 'reused' | 'old' | 'breached';
 /** Every flag, in the order the app sends and the popup shows them. */
 export const HEALTH_FLAGS: readonly HealthFlag[] = ['weak', 'reused', 'old', 'breached'];
 
+/** A card or an identity (concept 5.7): there is no match, so it is offered on a page whose form takes it. */
+export type ItemKind = 'card' | 'identity';
+
+/**
+ * The parts of an identity a fill gives only after a second click in the popup that names them (concept 5.7): the
+ * birth date, the address and the phone. On an http page every part but the name and the e-mail address.
+ */
+export const SENSITIVE_PARTS: ReadonlySet<string> = new Set(['tel', 'street-address', 'address-line1',
+  'address-line2', 'address-line3', 'address-level1', 'address-level2', 'postal-code', 'country-name', 'bday',
+  'bday-day', 'bday-month', 'bday-year']);
+
+/** The parts an identity fill on an http page gives without the second click. */
+export const PLAIN_HTTP_PARTS: ReadonlySet<string> = new Set(['name', 'given-name', 'family-name', 'email']);
+
+/** Whether an identity fill of these parts needs the popup's second click. */
+export function needsSecondClick(parts: readonly string[], scheme: 'http' | 'https'): boolean {
+  return scheme === 'http' || parts.some((p) => SENSITIVE_PARTS.has(p));
+}
+
+/**
+ * A card or an identity as the app lists it for a page's payment or address form: display data only. Never a card
+ * number, a name, an address or anything else of the entry's fields.
+ */
+export interface ItemView {
+  readonly instance: string;
+  readonly ref: string;
+  readonly kind: ItemKind;
+  readonly title: string;
+  /** A card's brand ("Visa"), '' for none or an identity. */
+  readonly brand: string;
+  /** The last four digits of a card's number as the app's lists show them, '' while the vault's hint is off. */
+  readonly last4: string;
+  readonly reprompt: boolean;
+}
+
 export interface VaultView {
   readonly instance: string;
   readonly vault: string;
   readonly candidates: readonly CandidateView[];
   readonly truncated: boolean;
+  /** The cards and identities for the page's form, only for the kinds it has fields for (concept 5.7). */
+  readonly cards?: readonly ItemView[];
+  readonly identities?: readonly ItemView[];
+  /** The app lists at most 10 of a kind: there are more. */
+  readonly itemsTruncated?: boolean;
   /** The app could not run its password check for this vault (no room): the popup says "not checked". */
   readonly healthUnavailable?: boolean;
   /**
@@ -130,6 +170,8 @@ export type View =
     readonly lookupProblem: string | null;
     /** The login just filled on this tab, offered first for its code: only on a page with a one-time-code field. */
     readonly codeOffer?: CodeOffer;
+    /** The parts the page's payment and address forms would receive (autocomplete tokens), named before *Fill*. */
+    readonly formParts?: { readonly card: readonly string[]; readonly identity: readonly string[] };
   }
   | { readonly kind: 'error'; readonly code: string };
 
@@ -156,7 +198,9 @@ export type Request =
   /** *Search in Hatchlock*: the app shows a picker for the page; only the origin goes, never a query. */
   | { readonly type: 'pick'; readonly instance: string }
   /** *Open in Hatchlock*: the app shows its password check at this login (nothing comes back but "opened"). */
-  | { readonly type: 'open-health'; readonly instance: string; readonly ref: string };
+  | { readonly type: 'open-health'; readonly instance: string; readonly ref: string }
+  /** *Fill* of a card or an identity into the page's payment or address form (concept 5.7). */
+  | { readonly type: 'fill-item'; readonly instance: string; readonly ref: string; readonly confirmed: boolean };
 
 /**
  * What a request did. `code` names a failure: a protocol error (CONFIRM_IN_APP, REPROMPT, RATE_LIMITED …), a fill
@@ -185,7 +229,7 @@ export interface Response {
 
 const TYPES = new Set(['view', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel', 'fill', 'fill-code',
   'copy', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel',
-  'pick', 'open-health']);
+  'pick', 'open-health', 'fill-item']);
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 /** The longest username the app saves (UTF-16 code units). */
@@ -229,6 +273,9 @@ export function parseRequest(value: unknown): Request | null {
     case 'fill':
       return isString(m.instance, 16) && isString(m.ref, 64) && typeof m.confirmed === 'boolean'
         ? { type: 'fill', instance: m.instance, ref: m.ref, confirmed: m.confirmed } : null;
+    case 'fill-item':
+      return isString(m.instance, 16) && isString(m.ref, 64) && typeof m.confirmed === 'boolean'
+        ? { type: 'fill-item', instance: m.instance, ref: m.ref, confirmed: m.confirmed } : null;
     case 'fill-code':
     case 'open-health':
       return isString(m.instance, 16) && isString(m.ref, 64) ? { type: m.type, instance: m.instance, ref: m.ref } : null;

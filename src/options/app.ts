@@ -46,14 +46,11 @@ const NOW: readonly SwitchText[] = [
   { name: 'fillLogins', label: 'switch_fillLogins', hint: 'switch_fillLoginsHint' },
   { name: 'fillCodes', label: 'switch_fillCodes', hint: 'switch_fillCodesHint' },
   { name: 'copyCodeAfterFill', label: 'switch_copyCodeAfterFill', hint: 'switch_copyCodeAfterFillHint' },
-];
-
-const INLINE: SwitchText = { name: 'inlineMenu', label: 'switch_inlineMenu', hint: 'switch_inlineMenuHint' };
-
-const LATER: readonly SwitchText[] = [
   { name: 'cards', label: 'switch_cards', hint: 'switch_cardsHint' },
   { name: 'identities', label: 'switch_identities', hint: 'switch_identitiesHint' },
 ];
+
+const INLINE: SwitchText = { name: 'inlineMenu', label: 'switch_inlineMenu', hint: 'switch_inlineMenuHint' };
 
 const THEME_TEXT: readonly { readonly theme: Theme; readonly label: MessageKey }[] = [
   { theme: 'auto', label: 'theme_auto' },
@@ -225,9 +222,7 @@ export class OptionsPage {
 
     root.append(this.switches(settings, t('options_filling'), NOW));
     root.append(this.inline(settings));
-    const later = this.switches(settings, t('options_later'), LATER);
-    later.insertBefore(el(doc, 'p', t('options_laterNote'), 'muted'), later.children[1] ?? null);
-    root.append(later, this.appearance(settings), this.shortcutSection(), this.connection());
+    root.append(this.appearance(settings), this.shortcutSection(), this.connection());
   }
 
   private switches(settings: Settings, title: string, list: readonly SwitchText[]): HTMLElement {

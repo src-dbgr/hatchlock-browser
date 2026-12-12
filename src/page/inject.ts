@@ -16,9 +16,10 @@ export function probeOrigin(): string {
 /**
  * `login`: username and password of a login form; `code`: a one-time-code field; `save`: read the username and the
  * password the user typed into the visible form (concept 9, only with `write` false); `new`: the new-password field
- * of a sign-up or change-password form, and its confirmation (generate and fill).
+ * of a sign-up or change-password form, and its confirmation (generate and fill); `forms`: only tell whether the page
+ * has a payment or an address form (never writes); `card`, `identity`: the fields of that form (concept 5.7).
  */
-export type FillMode = 'login' | 'code' | 'save' | 'new';
+export type FillMode = 'login' | 'code' | 'save' | 'new' | 'forms' | 'card' | 'identity';
 
 export type FillResult =
   | {
@@ -27,10 +28,23 @@ export type FillResult =
     readonly values?: { readonly username: string; readonly password: string };
     /** `new`: the value of the form's visible username or email field, as a suggestion for the popup. */
     readonly suggestion?: string;
+    /** `card`, `identity`: the parts (autocomplete tokens) the checked fields need, each once. */
+    readonly parts?: readonly string[];
+    /**
+     * `card`, `identity`: the checked targets (`part@index` of the field among the page's fields), which the write
+     * pass must find again exactly.
+     */
+    readonly targets?: readonly string[];
+    /**
+     * `forms`: whether the page has a visible payment form, and an address or contact form, and the parts the form a
+     * fill would take (the focused field's, else the only one) would receive.
+     */
+    readonly forms?: { readonly card: boolean; readonly identity: boolean; readonly cardParts: readonly string[];
+      readonly identityParts: readonly string[] };
   }
   | {
     readonly ok: false; readonly reason: 'PAGE_CHANGED' | 'NOT_TOP' | 'NO_FORM' | 'NO_CODE_FIELD' | 'FORM_HIDDEN'
-      | 'NO_NEW_PASSWORD_FIELD' | 'PASSWORD_MISMATCH' | 'EMPTY_PASSWORD';
+      | 'NO_NEW_PASSWORD_FIELD' | 'PASSWORD_MISMATCH' | 'EMPTY_PASSWORD' | 'NO_FORM_FIELDS' | 'NOT_SECURE';
   };
 
 /**
@@ -44,9 +58,12 @@ export type FillResult =
  * @param mode `login`: username and password; `code`: a field marked `autocomplete="one-time-code"`
  * @param first the username (login) or the code (code)
  * @param second the password (login; empty for code)
+ * @param values `card`, `identity`: the value of each part the app gave (only parts the check asked for)
+ * @param expected `card`, `identity` with `write`: the targets of the check pass; any other set writes nothing
  */
 export async function fillPage(expectedOrigin: string, mode: FillMode, write: boolean, first: string,
-  second: string): Promise<FillResult> {
+  second: string, values: Readonly<Record<string, string>> = {},
+  expected: readonly string[] = []): Promise<FillResult> {
   // -------- accessors and methods from the prototypes, never from the page's objects
   const proto = (target: object, name: string): PropertyDescriptor => {
     let o: object | null = target;
@@ -92,6 +109,21 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   const idOf = getter(E, 'id');
   const setValue = proto(I, 'value').set;
   const getValue = proto(I, 'value').get;
+  const SE = HTMLSelectElement.prototype;
+  const TA = HTMLTextAreaElement.prototype;
+  const OP = HTMLOptionElement.prototype;
+  const selectDisabledOf = getter(SE, 'disabled');
+  const selectFormOf = getter(SE, 'form');
+  const areaFormOf = getter(TA, 'form');
+  const areaDisabledOf = getter(TA, 'disabled');
+  const areaReadOnlyOf = getter(TA, 'readOnly');
+  const setSelectValue = proto(SE, 'value').set;
+  const setAreaValue = proto(TA, 'value').set;
+  const optionValueOf = getter(OP, 'value');
+  const optionTextOf = getter(OP, 'text');
+  const optionDisabledOf = getter(OP, 'disabled');
+  const maxLengthOf = getter(I, 'maxLength');
+  const elementQsa = E.querySelectorAll;
   const computed = globalThis.getComputedStyle;
   const doc = document;
   // a closed shadow root is reached through the browser's extension API: Chrome `chrome.dom`, Firefox
@@ -218,7 +250,7 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
    * not negative). Limits: overlays inside shadow trees and pseudo-elements are not seen; text or borders alone
    * are not counted as covering; an element below the field in the stacking order may be counted (fails closed).
    */
-  const overlaid = (el: HTMLInputElement, r: DOMRect, ancestors: ReadonlySet<Element>): boolean => {
+  const overlaid = (el: HTMLElement, r: DOMRect, ancestors: ReadonlySet<Element>): boolean => {
     const hits = points(r);
     for (const other of Array.from<Element>(qsa.call(doc, '*'))) {
       if (other === el || ancestors.has(other) || contains.call(el, other)) {
@@ -243,9 +275,23 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
     return false;
   };
 
+  /** An input, a select or a textarea that is disabled or read-only (anything else counts as such). */
+  const locked = (el: HTMLElement): boolean => {
+    if (el instanceof HTMLInputElement) {
+      return disabledOf.call(el) === true || readOnlyOf.call(el) === true;
+    }
+    if (el instanceof HTMLSelectElement) {
+      return selectDisabledOf.call(el) === true;
+    }
+    if (el instanceof HTMLTextAreaElement) {
+      return areaDisabledOf.call(el) === true || areaReadOnlyOf.call(el) === true;
+    }
+    return true;
+  };
+
   /** 7.3: enabled, writable, connected, in the viewport, 8x8 at least, visible, opaque up to the root, on top. */
-  const usable = (el: HTMLInputElement): boolean => {
-    if (disabledOf.call(el) === true || readOnlyOf.call(el) === true || isConnectedOf.call(el) !== true) {
+  const usable = (el: HTMLElement): boolean => {
+    if (locked(el) || isConnectedOf.call(el) !== true) {
       return false;
     }
     const r = getRect.call(el);
@@ -283,7 +329,9 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   // -------- the targets
   const focused = activeElementOf.call(doc);
   const focusedInput = focused instanceof HTMLInputElement ? focused : null;
-  let targets: HTMLInputElement[];
+  let targets: HTMLElement[];
+  /** `card`, `identity`: each target field and the part it takes. */
+  let formTargets: { readonly el: HTMLElement; readonly part: string; readonly index: number }[] = [];
   let userField: HTMLInputElement | null = null;
   let passField: HTMLInputElement | null = null;
   let codeField: HTMLInputElement | null = null;
@@ -292,7 +340,182 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   let savedPassword = '';
   const valueOf = (el: HTMLInputElement): string => String(getValue.call(el));
 
-  if (mode === 'save' || mode === 'new') {
+  if (mode === 'forms' || mode === 'card' || mode === 'identity') {
+    if (mode === 'forms' && write) {
+      return { ok: false, reason: 'NO_FORM' }; // looking never writes
+    }
+    if (mode === 'card' && !expectedOrigin.startsWith('https:')) {
+      return { ok: false, reason: 'NOT_SECURE' }; // a card only on an https page
+    }
+    // ---- the fields of payment and address forms, by their autocomplete tokens (concept 5.7, 7.3)
+    const CARD = new Set(['cc-name', 'cc-given-name', 'cc-family-name', 'cc-number', 'cc-exp', 'cc-exp-month',
+      'cc-exp-year', 'cc-csc', 'cc-type']);
+    const IDENTITY = new Set(['name', 'given-name', 'family-name', 'email', 'tel', 'organization', 'street-address',
+      'address-line1', 'address-line2', 'address-line3', 'address-level2', 'address-level1', 'postal-code',
+      'country-name', 'bday', 'bday-day', 'bday-month', 'bday-year']);
+    /** Plain names of a field without a token (its name or id, letters and digits only, lower case). */
+    const NAMED: Readonly<Record<string, string>> = {
+      email: 'email', emailaddress: 'email', mail: 'email',
+      firstname: 'given-name', givenname: 'given-name', fname: 'given-name', vorname: 'given-name',
+      lastname: 'family-name', surname: 'family-name', familyname: 'family-name', lname: 'family-name',
+      nachname: 'family-name', fullname: 'name',
+      phone: 'tel', phonenumber: 'tel', telephone: 'tel', tel: 'tel', telefon: 'tel', mobile: 'tel',
+      zip: 'postal-code', zipcode: 'postal-code', postcode: 'postal-code', postalcode: 'postal-code', plz: 'postal-code',
+      city: 'address-level2', town: 'address-level2', ort: 'address-level2', stadt: 'address-level2',
+      company: 'organization', organization: 'organization', organisation: 'organization', firma: 'organization',
+      street: 'address-line1', strasse: 'address-line1', address1: 'address-line1', addressline1: 'address-line1',
+      address2: 'address-line2', addressline2: 'address-line2',
+      country: 'country-name',
+    };
+    /** Which element types a part may go into (a card's number and code only into inputs that take text). */
+    const fits = (el: HTMLElement, part: string): boolean => {
+      if (el instanceof HTMLSelectElement) {
+        return ['cc-exp', 'cc-exp-month', 'cc-exp-year', 'cc-type', 'address-level1', 'address-level2', 'country-name',
+          'bday-day', 'bday-month', 'bday-year'].includes(part);
+      }
+      if (el instanceof HTMLTextAreaElement) {
+        return part === 'street-address';
+      }
+      if (!(el instanceof HTMLInputElement)) {
+        return false;
+      }
+      const t = type(el);
+      switch (part) {
+        case 'cc-csc':
+          return ['text', 'tel', 'number', 'password'].includes(t); // a code field may hide what is typed
+        case 'cc-number':
+        case 'cc-exp-month':
+        case 'cc-exp-year':
+        case 'bday-day':
+        case 'bday-month':
+        case 'bday-year':
+        case 'postal-code':
+          return ['text', 'tel', 'number'].includes(t);
+        case 'cc-exp':
+          return ['text', 'tel', 'month'].includes(t);
+        case 'bday':
+          return t === 'date'; // a text field of a birth date has a format of its own: left alone
+        case 'email':
+          return ['email', 'text'].includes(t);
+        case 'tel':
+          return ['tel', 'text'].includes(t);
+        default:
+          return t === 'text';
+      }
+    };
+    /** The part a field takes, its group (form, section, shipping or billing), or null. */
+    const fieldOf = (el: HTMLElement): { part: string; card: boolean; group: string } | null => {
+      const list = String(getAttribute.call(el, 'autocomplete') ?? '').toLowerCase().trim().split(/\s+/)
+        .filter((x) => x !== '');
+      const section = list.find((x) => x.startsWith('section-')) ?? '';
+      const shipping = list.find((x) => x === 'shipping' || x === 'billing') ?? '';
+      let token = list[list.length - 1] ?? '';
+      if (token === 'country') {
+        token = 'country-name';
+      }
+      let part: string | null = CARD.has(token) || IDENTITY.has(token) ? token : null;
+      if (part === null && (list.length === 0 || token === 'on' || token === 'off')) {
+        // no token: a name or an id that names the field plainly, identities only, never a card's field
+        const plain = (v: unknown): string => (typeof v === 'string' ? v : '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const byName = el instanceof HTMLInputElement || el instanceof HTMLSelectElement
+          ? NAMED[plain(getAttribute.call(el, 'name'))] ?? NAMED[plain(idOf.call(el))] : undefined;
+        part = byName ?? (el instanceof HTMLInputElement && type(el) === 'email' ? 'email' : null);
+      }
+      if (part === null || !fits(el, part)) {
+        return null;
+      }
+      const form = el instanceof HTMLInputElement ? formOf.call(el)
+        : el instanceof HTMLSelectElement ? selectFormOf.call(el) : areaFormOf.call(el);
+      const formIndex = form === null ? -1 : forms.indexOf(form as HTMLFormElement);
+      return { part, card: CARD.has(part), group: `${formIndex}|${section}|${shipping}` };
+    };
+    const NONE = { card: false, identity: false, cardParts: [], identityParts: [] };
+    // a page this large is not searched (the checks of every field would take too long): nothing is offered
+    const all = Array.from(qsa.call(doc, 'input, select, textarea') as NodeListOf<HTMLElement>);
+    if (all.length > 300 || qsa.call(doc, '*').length > 20000) {
+      return mode === 'forms' ? { ok: true, username: false, password: false, code: false, forms: NONE }
+        : { ok: false, reason: 'NO_FORM_FIELDS' };
+    }
+    const forms: HTMLFormElement[] = Array.from(qsa.call(doc, 'form') as NodeListOf<HTMLFormElement>);
+    const fields = all
+      .map((el, index) => ({ el, index, field: fieldOf(el) }))
+      .filter((x): x is { el: HTMLElement; index: number; field: { part: string; card: boolean; group: string } } =>
+        x.field !== null);
+    /** A colour as [r, g, b, alpha]; null if it does not parse. */
+    const rgba = (value: string): number[] | null => {
+      const m = /^rgba?\(([^)]+)\)$/.exec(value.replace(/\s/g, ''));
+      const parts = m?.[1]?.split(',').map(Number) ?? [];
+      return parts.length < 3 || parts.some(Number.isNaN) ? null : [...parts.slice(0, 3), parts[3] ?? 1];
+    };
+    /** Against disguised fields: 16x16 at least, and a text colour that is not transparent nor the background's. */
+    const plain = (el: HTMLElement): boolean => {
+      const r = getRect.call(el);
+      if (r.width < 16 || r.height < 16) {
+        return false;
+      }
+      const style = computed(el);
+      const color = rgba(style.color);
+      const background = rgba(style.backgroundColor);
+      if (color !== null && color[3] === 0) {
+        return false;
+      }
+      return color === null || background === null || background[3] === 0
+        || color.slice(0, 3).join() !== background.slice(0, 3).join();
+    };
+    const visible = fields.filter((x) => usable(x.el) && plain(x.el));
+    /**
+     * A group is a payment form with any card field, an address or contact form with two parts of an identity; a
+     * field less than half as high as the group's tallest is no target (a disguised one).
+     */
+    const groupsOf = (card: boolean): Map<string, { el: HTMLElement; part: string; index: number }[]> => {
+      const groups = new Map<string, { el: HTMLElement; part: string; index: number }[]>();
+      for (const x of visible) {
+        if (x.field.card === card) {
+          const list = groups.get(x.field.group) ?? [];
+          list.push({ el: x.el, part: x.field.part, index: x.index });
+          groups.set(x.field.group, list);
+        }
+      }
+      for (const [key, list] of [...groups]) {
+        const tallest = Math.max(...list.map((x) => getRect.call(x.el).height));
+        const kept = list.filter((x) => getRect.call(x.el).height * 2 >= tallest);
+        if (!card && new Set(kept.map((x) => x.part)).size < 2) {
+          groups.delete(key); // an e-mail field alone (a login, a newsletter) is no address form
+        } else {
+          groups.set(key, kept);
+        }
+      }
+      return groups;
+    };
+    const focusedField = focused instanceof HTMLElement ? fields.find((x) => x.el === focused) : undefined;
+    /** The group a fill of this kind takes: the focused field's, else the only one; and how many there are. */
+    const chosenOf = (card: boolean) => {
+      const groups = groupsOf(card);
+      const chosen = focusedField !== undefined && focusedField.field.card === card
+        ? groups.get(focusedField.field.group) : groups.size === 1 ? [...groups.values()][0] : undefined;
+      return { groups, chosen };
+    };
+    const partsOf = (list: readonly { part: string }[] | undefined): string[] =>
+      [...new Set((list ?? []).map((x) => x.part))];
+    if (mode === 'forms') {
+      const cards = chosenOf(true);
+      const identities = chosenOf(false);
+      const secure = expectedOrigin.startsWith('https:');
+      return { ok: true, username: false, password: false, code: false,
+        forms: { card: secure && cards.groups.size > 0, identity: identities.groups.size > 0,
+          cardParts: secure ? partsOf(cards.chosen) : [], identityParts: partsOf(identities.chosen) } };
+    }
+    const { groups, chosen } = chosenOf(mode === 'card');
+    if (chosen === undefined || chosen.length === 0) {
+      return { ok: false, reason: groups.size > 1 ? 'NO_FORM' : 'NO_FORM_FIELDS' };
+    }
+    formTargets = chosen;
+    targets = chosen.map((x) => x.el);
+    // the write pass writes only into exactly the targets the check pass found (concept 7.3)
+    if (write && (expected.length !== chosen.length || chosen.some((x, i) => expected[i] !== `${x.part}@${x.index}`))) {
+      return { ok: false, reason: 'PAGE_CHANGED' };
+    }
+  } else if (mode === 'save' || mode === 'new') {
     if (mode === 'save' && write) {
       return { ok: false, reason: 'NO_FORM' }; // reading never writes
     }
@@ -445,6 +668,107 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
     targets = [userField, passField].filter((el): el is HTMLInputElement => el !== null);
   }
 
+  /**
+   * `card`, `identity` after every check passed: the parts the fields need (check), or the writes (each value in the
+   * form its field takes; a field whose value does not fit is left alone, never truncated), then the events.
+   */
+  function writeForm(): FillResult {
+    const parts = [...new Set(formTargets.map((x) => x.part))];
+    const found = { ok: true as const, username: false, password: false, code: false, parts,
+      targets: formTargets.map((x) => `${x.part}@${x.index}`) };
+    if (!write) {
+      return found;
+    }
+    const pad = (n: string): string => (n.length === 1 ? `0${n}` : n);
+    const textOf = (el: HTMLElement): string => String(getAttribute.call(el, 'placeholder') ?? '').toUpperCase();
+    /** The option of a select whose value or text matches; numbers compare as numbers (01 and 1). */
+    const option = (el: HTMLSelectElement, wanted: readonly string[], number: number | null): string | null => {
+      const norm = (v: unknown): string => (typeof v === 'string' ? v : '').trim().toLowerCase();
+      for (const o of Array.from(elementQsa.call(el, 'option') as NodeListOf<HTMLOptionElement>)) {
+        if (optionDisabledOf.call(o) === true) {
+          continue;
+        }
+        const value = norm(optionValueOf.call(o));
+        const label = norm(optionTextOf.call(o));
+        if (value === '' && label === '') {
+          continue;
+        }
+        if (wanted.some((w) => w.toLowerCase() === value || w.toLowerCase() === label)
+          || number !== null && [value, label].some((v) => /^[0-9]{1,4}$/.test(v) && Number.parseInt(v, 10) === number)) {
+          return String(optionValueOf.call(o));
+        }
+      }
+      return null;
+    };
+    const valueFor = (el: HTMLElement, part: string, value: string): string | null => {
+      if (el instanceof HTMLSelectElement) {
+        switch (part) {
+          case 'cc-exp': {
+            const [y = '', m = ''] = value.split('-');
+            return option(el, [`${m}/${y.slice(2)}`, `${m}/${y}`, `${m}-${y.slice(2)}`, `${m}-${y}`, value], null);
+          }
+          case 'cc-exp-month':
+          case 'bday-month':
+          case 'bday-day':
+            return option(el, [value], Number.parseInt(value, 10));
+          case 'cc-exp-year':
+          case 'bday-year':
+            return option(el, [value, value.slice(2)], null);
+          default:
+            return option(el, [value], null);
+        }
+      }
+      if (el instanceof HTMLTextAreaElement) {
+        return value;
+      }
+      const input = el as HTMLInputElement;
+      let out = value;
+      if (part === 'cc-exp') {
+        const [y = '', m = ''] = value.split('-');
+        if (type(input) === 'month') {
+          out = value;
+        } else {
+          const hint = textOf(input);
+          const sep = /MM\s*([/\-. ])?\s*Y/.exec(hint)?.[1] ?? (Number(maxLengthOf.call(input)) === 4 ? '' : '/');
+          const long = /YYYY/.test(hint) || Number(maxLengthOf.call(input)) === 7;
+          out = `${m}${sep}${long ? y : y.slice(2)}`;
+        }
+      } else if (part === 'cc-exp-year' || part === 'bday-year') {
+        out = Number(maxLengthOf.call(input)) === 2 || /^\s*YY\s*$/.test(textOf(input)) ? value.slice(2) : value;
+      } else if (part === 'cc-exp-month' || part === 'bday-month' || part === 'bday-day') {
+        out = pad(value);
+      } else if (part === 'street-address') {
+        out = value.split('\n').join(', ');
+      }
+      const max = Number(maxLengthOf.call(input));
+      return max > 0 && out.length > max ? null : out;
+    };
+    const written: HTMLElement[] = [];
+    for (const { el, part } of formTargets) {
+      const value = Object.hasOwn(values, part) ? values[part] : undefined;
+      if (typeof value !== 'string' || value === '') {
+        continue; // the entry has no such value: the field is left as it is
+      }
+      const out = valueFor(el, part, value);
+      if (out === null) {
+        continue;
+      }
+      if (el instanceof HTMLSelectElement) {
+        setSelectValue?.call(el, out);
+      } else if (el instanceof HTMLTextAreaElement) {
+        setAreaValue?.call(el, out);
+      } else {
+        setValue?.call(el, out);
+      }
+      written.push(el);
+    }
+    for (const el of written) {
+      dispatch.call(el, new Event('input', { bubbles: true, composed: true }));
+      dispatch.call(el, new Event('change', { bubbles: true }));
+    }
+    return found;
+  }
+
   // -------- IntersectionObserver v2, where the browser has it: every target reported visible
   if (hasV2 && Observer !== undefined) {
     const visible = await new Promise<boolean>((resolve) => {
@@ -479,6 +803,9 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
     if (!usable(el)) {
       return { ok: false, reason: 'FORM_HIDDEN' };
     }
+  }
+  if (mode === 'card' || mode === 'identity') {
+    return writeForm();
   }
   const found = { ok: true as const, username: userField !== null, password: passField !== null || newFields.length > 0,
     code: codeField !== null };

@@ -192,9 +192,9 @@ export function injector(scripting: Scripting, target: 'chrome' | 'firefox'): In
       }
       return { origin: result.result, target: { tabId, frameId: 0, documentId } };
     },
-    async fill(t, expectedOrigin, mode, write, first, second) {
+    async fill(t, expectedOrigin, mode, write, first, second, values = {}, expected = []) {
       const [result] = await scripting.executeScript({ target: targetOf(t), world: 'ISOLATED',
-        func: fillPage, args: [expectedOrigin, mode, write, first, second] });
+        func: fillPage, args: [expectedOrigin, mode, write, first, second, values, expected] });
       const value: unknown = result?.result;
       return isFillResult(value) ? value : null;
     },

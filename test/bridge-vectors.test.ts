@@ -79,6 +79,10 @@ interface Vectors {
     instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
     appNonce: string; sessionKey: string; steps: (Step & { answerText?: string })[];
   };
+  forms: {
+    instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
+    appNonce: string; sessionKey: string; steps: (Step & { appAction?: string; answerText?: string })[];
+  };
 }
 
 const FILE = new URL('./vectors/bridge-vectors.json', import.meta.url);
@@ -288,6 +292,10 @@ describe('the vectors file', () => {
     expect(V.health.steps.map((s) => s.name)).toEqual(['pair.begin', 'pair.confirm', 'hello',
       'candidates (forum.example)', 'health.show', 'health.show (a field beyond the ref and origin)',
       'health.show (a ref the app never gave)']);
+    expect(V.forms.steps.map((s) => s.name)).toEqual(['pair.begin', 'pair.confirm', 'hello', 'items (shop.example)',
+      'values (card, before the click in the app)', 'values (card: number, expiry, security code)',
+      'values (identity, before the pairing may fill identities)', 'values (identity: name and postal code)',
+      'values (a PIN is never a part)', 'values (a protected card)', 'items (a card for an http page)']);
   });
 });
 
@@ -726,5 +734,48 @@ describe('the password check beside a candidate', () => {
     for (const s of H.steps.filter((x) => x.sequence !== undefined)) {
       expect(s.answerText ?? '', s.name).not.toMatch(/Summer2024!|password1|"bits"|"score"|"count"/);
     }
+  });
+});
+
+describe('cards and identities', () => {
+  const F = V.forms;
+
+  it('replays the forms exchange: display data in the list, exactly the parts asked for in each frame', async () => {
+    expect(F.instance).toBe(T.instance);
+    const script = new Script(F.steps.map((s) => ({ request: s.request, answer: s.answer })));
+    const bridge = new Bridge({ connect: script.connect, caller: F.caller, store: memoryPairingStore(), timeoutMs: 1000 });
+    await bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome');
+    nextNonce(F.extensionNonce);
+    await bridge.pairConfirm(JSON.parse(F.steps[1]!.request).code);
+    const session = bridge.session(F.instance)!;
+    const SHOP: PageInfo = { origin: 'https://shop.example', scheme: 'https', host: 'shop.example', port: 443 };
+
+    const items = await bridge.items(session, SHOP, ['card', 'identity']);
+    expect(items.cards.map((c) => [c.title, c.brand, c.last4, c.reprompt])).toEqual([
+      ['Corporate', 'Mastercard', '2222', true], ['Visa private', 'Visa', '1111', false]]);
+    expect(items.identities.map((i) => [i.title, i.reprompt])).toEqual([['Home', false]]);
+    const cardParts = ['cc-number', 'cc-exp-month', 'cc-exp-year', 'cc-csc'];
+    // every card waits for the user's click in the app (the step after it comes once the user allowed it)
+    expect(await failure(bridge.values(session, items.cards[1]!.ref, SHOP, 'card', cardParts))).toBe('CONFIRM_IN_APP');
+    const card = await bridge.values(session, items.cards[1]!.ref, SHOP, 'card', cardParts);
+    expect(Object.fromEntries(card)).toEqual({ 'cc-number': '4111111111111111', 'cc-exp-month': '03',
+      'cc-exp-year': '2029', 'cc-csc': '123' });
+    const personParts = ['given-name', 'family-name', 'postal-code', 'address-level2'];
+    expect(await failure(bridge.values(session, items.identities[0]!.ref, SHOP, 'identity', personParts)))
+      .toBe('NO_IDENTITIES');
+    const person = await bridge.values(session, items.identities[0]!.ref, SHOP, 'identity', personParts);
+    expect(Object.fromEntries(person)).toEqual({ 'given-name': 'Ann', 'family-name': 'Example', 'postal-code': '8001',
+      'address-level2': 'Zürich' });
+    // the extension never asks for a PIN (no field maps to one); sent raw so that the sequence numbers stay the app's
+    const pin = await session.request({ type: 'values', ref: items.cards[1]!.ref, scheme: 'https',
+      host: 'shop.example', port: 443, parts: ['cc-pin'] });
+    expect(pin.kind === 'json' && pin.message.error).toBe('BAD_REQUEST');
+    expect(await failure(bridge.values(session, items.cards[0]!.ref, SHOP, 'card', ['cc-number']))).toBe('REPROMPT');
+    expect(await failure(bridge.items(session, { origin: 'http://shop.example', scheme: 'http', host: 'shop.example',
+      port: 80 }, ['card']))).toBe('NOT_SECURE');
+    expect(session.alive).toBe(true);
+    expect(script.mismatches).toEqual([]);
+    expect(script.exchanges).toEqual([]);
+    expect(F.steps[3]!.answerText ?? '').not.toMatch(/4111111111111111|"123"|9876|Ann|Hauptstrasse|X1234567|2029/);
   });
 });

@@ -6,9 +6,10 @@
  *
  * `storage.local` is reachable by the extension's content scripts, and while the inline menu is on one runs in
  * every http(s) page: a compromised page renderer could read or change these settings. So no setting may weaken a
- * security check. None does: the switches can only turn a feature off (the fills, the inline menu) or on where the
- * feature still needs the user's click in the extension's own UI and, for the inline menu, a permission the
- * browser grants only on the user's own click; the theme changes colours. Secrets and the pairing are not here
+ * security check. None does: the switches can only turn a feature off (the fills, cards, identities, the inline
+ * menu) or on where the feature still needs the user's click in the extension's own UI and, for the inline menu, a
+ * permission the browser grants only on the user's own click; the theme changes colours. Secrets and the pairing are
+ * not here
  * (bridge/pairing-store.ts).
  */
 
@@ -31,9 +32,16 @@ export interface Settings {
    * clipboard after 20 s). Off by default. Needs `fillCodes`; a `site` match only with the fill's confirmation.
    */
   readonly copyCodeAfterFill: boolean;
-  /** Stored for filling cards; takes effect when that feature lands. */
+  /**
+   * Offer payment cards on https pages with a payment form (concept 5.7). On by default: a card is still filled only
+   * on the user's click, only into fields marked for it, and a card protected in Hatchlock (new cards are) needs the
+   * master passphrase in the app. Off: the background asks the app for no card and refuses a fill (CARDS_OFF).
+   */
   readonly cards: boolean;
-  /** Stored for filling identities; takes effect when that feature lands. */
+  /**
+   * Offer identities on pages with an address or contact form. On by default. Off: the background asks the app for no
+   * identity and refuses a fill (IDENTITIES_OFF).
+   */
   readonly identities: boolean;
   /** `auto` follows the system's `prefers-color-scheme`. */
   readonly theme: Theme;

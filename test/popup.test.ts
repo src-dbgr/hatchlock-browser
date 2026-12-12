@@ -630,3 +630,104 @@ describe('the password check of a login', () => {
     await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent ?? '').not.toBe(''));
   });
 });
+
+describe('cards and identities (concept 5.7)', () => {
+  const visa = { instance: A, ref: 'c1', kind: 'card' as const, title: 'Visa private', brand: 'Visa', last4: '1111',
+    reprompt: false };
+  const corporate = { instance: A, ref: 'c2', kind: 'card' as const, title: 'Corporate', brand: '', last4: '',
+    reprompt: true };
+  const home = { instance: A, ref: 'i1', kind: 'identity' as const, title: 'Home', brand: '', last4: '',
+    reprompt: false };
+
+  function withItems(): View {
+    return readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+      lookalike: null, cards: [visa, corporate], identities: [home] }] });
+  }
+
+  it('lists cards and identities under their own headings, display data only', async () => {
+    await open(withItems());
+    expect(screen.getByRole('heading', { name: 'Payment cards' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Identities' })).toBeTruthy();
+    expect(screen.getByText('Visa ending in 1111')).toBeTruthy();
+    expect(screen.getAllByText('Protected')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Fill' })).toHaveLength(3);
+  });
+
+  it('Fill sends only the item\'s ref, and the popup closes after the fill', async () => {
+    await open(withItems());
+    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
+    const fill = screen.getAllByRole('button', { name: 'Fill' })[2]!;
+    expect((fill.getAttribute('aria-describedby') ?? '').length).toBeGreaterThan(0);
+    fireEvent.click(fill);
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(requests.at(-1)).toEqual({ type: 'fill-item', instance: A, ref: 'i1', confirmed: false });
+  });
+
+  it('says why a fill was refused, and offers the app or the settings where they help', async () => {
+    await open(withItems());
+    answer = () => ({ outcome: { kind: 'failed', code: 'ITEM_REPROMPT' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fill' })[1]!);
+    await screen.findByText(/master passphrase in the Hatchlock app/);
+    expect(screen.getByRole('button', { name: 'Open Hatchlock' })).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'failed', code: 'CARDS_OFF' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fill' })[0]!);
+    await screen.findByText('Filling cards is turned off in the settings of this extension.');
+    expect(screen.getByRole('button', { name: 'Open settings' })).toBeTruthy();
+    for (const code of ['NO_VALUE', 'NO_FORM_FIELDS', 'FORM_CHOOSE', 'CARD_NOT_SECURE', 'ITEM_LOOKALIKE',
+      'IDENTITIES_OFF']) {
+      expect(messageOf(code), code).not.toMatch(/could not do this/);
+    }
+  });
+
+  it('names the parts the form receives, and asks a second time for an identity\'s address and birth date', async () => {
+    const view = readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+      lookalike: null, cards: [visa], identities: [home] }],
+    formParts: { card: ['cc-number', 'cc-exp-month', 'cc-exp-year'], identity: ['given-name', 'email', 'postal-code',
+      'bday'] } });
+    await open(view);
+    expect(screen.getByText('This form receives: card number, expiry.')).toBeTruthy();
+    expect(screen.getByText('This form receives: name, e-mail, address, birth date.')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fill' })[1]!);
+    expect(requests.filter((r) => r.type === 'fill-item')).toEqual([]);
+    expect(screen.getByText('Also fill your address, birth date into this page?')).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
+    const confirm = screen.getAllByRole('button', { name: 'Fill' }).find((b) => b.dataset.focus === 'confirm-fill-item')!;
+    expect(confirm.getAttribute('aria-describedby')).toContain('-confirm');
+    fireEvent.click(confirm);
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(requests.at(-1)).toEqual({ type: 'fill-item', instance: A, ref: 'i1', confirmed: true });
+  });
+
+  it('a card is filled on one click here (the app asks for its own click)', async () => {
+    await open(readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+      lookalike: null, cards: [visa] }], formParts: { card: ['cc-number', 'cc-csc'], identity: [] } }));
+    answer = () => ({ outcome: { kind: 'failed', code: 'CARD_CONFIRM' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    await screen.findByText(/allow this card in the app/);
+    expect(requests.at(-1)).toEqual({ type: 'fill-item', instance: A, ref: 'c1', confirmed: false });
+  });
+
+  it('on an http page: says it is not secure and every identity fill needs the second click', async () => {
+    const http = { origin: 'http://example.com', scheme: 'http' as const, host: 'example.com', port: 80 };
+    await open(readyView([], { page: http, vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+      lookalike: null, identities: [home] }], formParts: { card: [], identity: ['given-name', 'email'] } }));
+    expect(screen.getAllByText(/This page is not secure/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    expect(screen.getByText('Fill this identity into a page that is not secure?')).toBeTruthy();
+  });
+
+  it('shows the weak lookalike notice and the limit of ten with the items', async () => {
+    await open(readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+      lookalike: { host: 'shop.com', kind: 'weak' }, itemsTruncated: true, cards: [visa] }],
+    formParts: { card: ['cc-number'], identity: [] } }));
+    const section = screen.getByRole('region', { name: 'Payment cards' });
+    expect(section.textContent).toContain('shop.com');
+    expect(section.textContent).toContain('cannot be filled from the browser');
+  });
+
+  it('shows nothing of them without items', async () => {
+    await open(readyView([candidate()]));
+    expect(screen.queryByRole('heading', { name: 'Payment cards' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Identities' })).toBeNull();
+  });
+});

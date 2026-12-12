@@ -73,6 +73,26 @@ section "Browser bridge" (the protocol).
     app asks on the first try). New logins only for `https` pages, never for a page that imitates a
     saved site, never into another website's login. The password goes to the app as bytes and is
     dropped; nothing is stored here. Save, Generate and Confirm wait 600 ms like Fill.
+  * **Cards and identities** on a page with a payment form or an address or contact form (fields marked with
+    autocomplete tokens such as `cc-number`, `cc-exp`, `postal-code`, `email`, or for an address form without
+    tokens fields plainly named `firstname`, `zip`, `city` …): under *Payment cards* and *Identities* the popup
+    lists the first 10 of each from the app (favourites first; the others cannot be filled from the browser), with
+    a title, a card's brand and last four digits, and whether it is protected; never a number, a name or an
+    address. It names the details the form will receive ("This form receives: name, e-mail, address"). *Fill*
+    (guarded like every fill) checks the form again and asks the app for exactly the parts of the fields the page
+    marks for them, each part only into its own field: the card number only into `cc-number`, the security code
+    only into `cc-csc`; split expiry fields, month and year selects, a two-digit year and `MM/YY` or `MM/YYYY`
+    inputs are filled in the form they take; a value that does not fit a field leaves that field alone. Fields
+    that look disguised (smaller than 16×16 pixels, much lower than the form's other fields, or with invisible
+    text) are not filled, and the fill writes only into exactly the fields it checked. Never a card's PIN or an
+    identity's document number. Cards only on `https` pages; neither kind on a page that imitates a saved site,
+    nor inside frames.
+    * **Every card** needs your click in the Hatchlock app, which names the card and the page (a protected card
+      asks for your master passphrase there instead; the app turns that on for new and imported cards).
+    * **Identities** need *May fill identities* for this browser, granted in the app (off by default; the app asks
+      at the first fill). An identity's address, phone and birth date, and every identity on an `http` page
+      (which the popup marks as not secure), need a second click in the popup that names them.
+    * Each fill counts as one secret of the app's budgets and shows in the app as it happens.
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
 * **Menu inside the page** (off by default; turn it on in the settings): a small Hatchlock button
@@ -108,8 +128,8 @@ section "Browser bridge" (the protocol).
     login of another address of the site is copied only through the confirmation naming both hosts
     that its *Fill* needed. The app releases at most one secret a second, so the copy waits a little
     over a second after the fill's password; it counts against the app's budgets like *Copy code*.
-  * *Coming later*: *Cards* (on), *Identities* (on). They are saved now and take effect when those
-    features arrive; today they change nothing.
+  * *Cards* and *Identities* (both on by default). Turned off, the popup asks the app for none of that kind and
+    the background refuses a fill of one (`CARDS_OFF`, `IDENTITIES_OFF`).
   * *Appearance*: automatic (follows the system's light or dark mode, the default), dark or light, for the popup
     and the settings page.
   * *Keyboard shortcut*: shows the current shortcut and how to change it (Chrome:
@@ -118,8 +138,8 @@ section "Browser bridge" (the protocol).
   * *Disconnect this browser*, as in the popup.
 * Several running Hatchlock instances (vault folders) are supported: one connection each.
 
-Not yet: filling inside frames, saving logins automatically on submit (not planned), cards and identities
-(concept, section 11).
+Not yet: filling inside frames (also no cards or identities there), saving logins automatically on submit (not
+planned), the menu inside the page for payment and address fields.
 
 **Languages:** English and German. The browser shows the extension in its own UI language when there is a
 catalog for it (`static/_locales/<language>/messages.json`, the WebExtension standard), and in English otherwise;

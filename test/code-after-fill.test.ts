@@ -6,7 +6,7 @@
  * copies the code right after the fill, within its budget of one secret a second. End to end: the popup, the
  * background's controller and a fake Hatchlock behind the real bridge.
  */
-import { fireEvent, screen } from '@testing-library/dom';
+import { fireEvent, screen, waitFor } from '@testing-library/dom';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Controller, FILL_CODES_OFF, SECRET_SPACING_MS, type InjectTarget, type Injector,
   type TabInfo } from '../src/background/controller';
@@ -309,6 +309,8 @@ describe('the popup', () => {
   let timers: { at: number; fn: () => void }[];
   let closed: number;
   let sent: Request[];
+  /** The answers of the requests the popup sent, so a test can wait for the background's work to end. */
+  let answers: Promise<Response>[];
 
   function advance(ms: number): void {
     now += ms;
@@ -326,15 +328,19 @@ describe('the popup', () => {
     timers = [];
     closed = 0;
     sent = [];
+    answers = [];
     document.body.innerHTML = '<main id="app"></main>';
     const popup = new Popup({ root: document.getElementById('app')!, tabId: TAB, close: () => {
       closed += 1;
     }, openSettings: () => undefined,
     guard: { delayMs: ACTION_DELAY_MS, now: () => now, focused: () => true,
       later: (fn, ms) => timers.push({ at: now + ms, fn }), watchFocus: () => undefined, watchInput: () => undefined },
-    send: async (request): Promise<Response> => {
+    send: (request): Promise<Response> => {
       sent.push(request);
-      return JSON.parse(JSON.stringify(await c.handle(JSON.parse(JSON.stringify(request)) as Request))) as Response;
+      const answer = c.handle(JSON.parse(JSON.stringify(request)) as Request)
+        .then((r) => JSON.parse(JSON.stringify(r)) as Response);
+      answers.push(answer);
+      return answer;
     } });
     await popup.start();
     await screen.findAllByText('Example');
@@ -357,12 +363,12 @@ describe('the popup', () => {
     expect(button.className).toBe('primary');
     expect(sent.some((r) => r.type === 'fill-code')).toBe(false); // never automatic
     fireEvent.click(button);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(sent.filter((r) => r.type === 'fill-code')).toHaveLength(1);
-    await screen.findByRole('heading', { name: 'Hatchlock' });
+    expect(sent.filter((r) => r.type === 'fill-code')).toHaveLength(1); // sent at the click, synchronously
+    // the background's fill ends when its answer resolves (the check, the code from the app, the write); the popup
+    // closes on that answer: wait for exactly these, never for real time
+    await Promise.all(answers);
+    await waitFor(() => expect(closed).toBe(1));
     expect(injector.calls.at(-1)).toEqual({ mode: 'code', write: true, first: CODE });
-    expect(closed).toBe(1);
     expect(document.documentElement.outerHTML).not.toContain(CODE);
   });
 

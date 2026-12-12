@@ -9,8 +9,8 @@
  */
 
 import {
-  HEALTH_FLAGS, type CandidateView, type CopyWhat, type GenerateOptions, type HealthFlag, type PageInfo,
-  type ProposalView, type VaultView,
+  HEALTH_FLAGS, type CandidateView, type CopyWhat, type GenerateOptions, type HealthFlag, type ItemKind,
+  type ItemView, type PageInfo, type ProposalView, type VaultView,
 } from '../shared/messages';
 import { lookalikeOf } from '../shared/origin';
 import { fromBase64, importPairingKey } from './crypto';
@@ -118,6 +118,110 @@ export function parseCandidates(instance: string, message: Message, pageHost: st
 }
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
+
+/** The most cards, and the most identities, one `items` answer may list. */
+export const MAX_ITEMS = 10;
+
+/** The parts of a card a page's form may ask for (API.md "Cards and identities"): autocomplete tokens. */
+export const CARD_PARTS: readonly string[] = ['cc-name', 'cc-given-name', 'cc-family-name', 'cc-number', 'cc-exp',
+  'cc-exp-month', 'cc-exp-year', 'cc-csc', 'cc-type'];
+
+/** The parts of an identity a page's form may ask for. */
+export const IDENTITY_PARTS: readonly string[] = ['name', 'given-name', 'family-name', 'email', 'tel',
+  'organization', 'street-address', 'address-line1', 'address-line2', 'address-line3', 'address-level2',
+  'address-level1', 'postal-code', 'country-name', 'bday', 'bday-day', 'bday-month', 'bday-year'];
+
+/** The cards and identities of an `items` answer. */
+export interface ItemsView {
+  readonly cards: readonly ItemView[];
+  readonly identities: readonly ItemView[];
+  readonly truncated: boolean;
+}
+
+/**
+ * Checks an `items` answer strictly: only the kinds asked for, at most ten of each, each item exactly its keys (a
+ * card `ref`, `title`, `reprompt` and optionally `brand` and `last4`; an identity `ref`, `title`, `reprompt`). Anything
+ * else, a field value of the entry above all, is a protocol failure.
+ */
+export function parseItems(instance: string, message: Message, kinds: readonly ItemKind[]): ItemsView {
+  const keys = Object.keys(message);
+  const allowed = new Set(['type', 'vault', ...kinds.map((k) => (k === 'card' ? 'cards' : 'identities')),
+    ...kinds.map((k) => (k === 'card' ? 'cardsTruncated' : 'identitiesTruncated'))]);
+  if (message.type !== 'items' || text(message.vault, 200) === null || keys.some((k) => !allowed.has(k))
+    || ['cardsTruncated', 'identitiesTruncated'].some((k) => message[k] !== undefined && message[k] !== true)) {
+    throw new BridgeFailure(PROTOCOL);
+  }
+  const list = (kind: ItemKind): ItemView[] => {
+    const value = message[kind === 'card' ? 'cards' : 'identities'];
+    if (!kinds.includes(kind)) {
+      return [];
+    }
+    if (!Array.isArray(value) || value.length > MAX_ITEMS) {
+      throw new BridgeFailure(PROTOCOL);
+    }
+    return value.map((item: unknown): ItemView => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+        throw new BridgeFailure(PROTOCOL);
+      }
+      const i = item as Record<string, unknown>;
+      const own = Object.keys(i);
+      const optional = kind === 'card' ? ['brand', 'last4'] : [];
+      const ref = text(i.ref, 64);
+      const title = text(i.title, 1000);
+      const brand = i.brand === undefined ? '' : text(i.brand, 40);
+      const last4 = i.last4 === undefined ? '' : text(i.last4, 4);
+      if (own.some((k) => !['ref', 'title', 'reprompt', ...optional].includes(k)) || ref === null || !REF.test(ref)
+        || title === null || typeof i.reprompt !== 'boolean' || brand === null || last4 === null
+        || (last4 !== '' && !/^[0-9]{4}$/.test(last4))) {
+        throw new BridgeFailure(PROTOCOL);
+      }
+      return { instance, ref, kind, title, brand, last4, reprompt: i.reprompt };
+    });
+  };
+  const cards = list('card');
+  const identities = list('identity');
+  const refs = [...cards, ...identities].map((i) => i.ref);
+  if (new Set(refs).size !== refs.length) {
+    throw new BridgeFailure(PROTOCOL); // a ref names one item
+  }
+  return { cards, identities, truncated: message.cardsTruncated === true || message.identitiesTruncated === true };
+}
+
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * The parts of a `values` frame's value: each a 4-byte big-endian length and the part's name (ASCII), a 4-byte
+ * length and its value (UTF-8). Only parts that were asked for, each once; anything else (a part not asked for, a
+ * length past the end, invalid UTF-8) is null. The caller wipes the bytes.
+ */
+export function parseParts(value: Uint8Array, asked: readonly string[]): Map<string, string> | null {
+  const out = new Map<string, string>();
+  const length = (at: number): number => (at + 4 > value.length ? -1
+    : (((value[at] ?? 0) << 24) >>> 0) + ((value[at + 1] ?? 0) << 16) + ((value[at + 2] ?? 0) << 8) + (value[at + 3] ?? 0));
+  let at = 0;
+  while (at < value.length) {
+    const nameLength = length(at);
+    if (nameLength < 1 || nameLength > 32 || at + 4 + nameLength > value.length) {
+      return null;
+    }
+    let name = '';
+    for (let i = at + 4; i < at + 4 + nameLength; i++) {
+      name += String.fromCharCode(value[i] ?? 0);
+    }
+    at += 4 + nameLength;
+    const valueLength = length(at);
+    if (valueLength < 0 || at + 4 + valueLength > value.length || !asked.includes(name) || out.has(name)) {
+      return null;
+    }
+    try {
+      out.set(name, utf8.decode(value.subarray(at + 4, at + 4 + valueLength)));
+    } catch {
+      return null;
+    }
+    at += 4 + valueLength;
+  }
+  return out;
+}
 
 /** What the app says it copied: `what`, and for a code its period and the seconds left; never a value. */
 export interface Copied {
@@ -501,6 +605,47 @@ export class Bridge {
     if (message.type !== 'pick.pending' || text(message.expires, 40) === null) {
       session.end();
       throw new BridgeFailure(PROTOCOL);
+    }
+  }
+
+  /**
+   * `items`: the cards or identities (or both) for this page's payment or address form, display data only (API.md
+   * "Cards and identities"). Only the kinds the page has fields for are asked for; a lookup of the app's budget.
+   */
+  async items(session: Session, page: PageInfo, kinds: readonly ItemKind[]): Promise<ItemsView> {
+    const message = json(session, await session.request({ type: 'items', scheme: page.scheme, host: page.host,
+      port: page.port, kinds: [...kinds] }));
+    throwIfError(message);
+    try {
+      return parseItems(session.instance, message, kinds);
+    } catch (e) {
+      session.end(); // a malformed answer: the other side does not follow the protocol
+      throw e;
+    }
+  }
+
+  /**
+   * `values`: the values of exactly the parts asked for of one card or identity (a secret frame whose `what` is the
+   * kind). The strings are the page's to write; the frame's bytes are wiped here.
+   */
+  async values(session: Session, ref: string, page: PageInfo, kind: ItemKind,
+    parts: readonly string[]): Promise<Map<string, string>> {
+    const answer = await session.request({ type: 'values', ref, scheme: page.scheme, host: page.host,
+      port: page.port, parts: [...parts] });
+    if (answer.kind === 'json') {
+      throwIfError(answer.message);
+      session.end(); // a JSON answer that is not an error where a secret frame belongs
+      throw new BridgeFailure(PROTOCOL);
+    }
+    try {
+      const values = answer.secret.what === kind ? parseParts(answer.secret.value, parts) : null;
+      if (values === null) {
+        session.end();
+        throw new BridgeFailure(PROTOCOL);
+      }
+      return values;
+    } finally {
+      answer.wipe();
     }
   }
 
