@@ -69,6 +69,11 @@ export interface ProposalView {
   readonly lookalike: string | null;
 }
 
+/** What the app copies to the system clipboard for a click in the popup (never the extension: concept 5.3). */
+export type CopyWhat = 'username' | 'password' | 'totp';
+
+const COPY_WHAT: ReadonlySet<string> = new Set(['username', 'password', 'totp']);
+
 /** Why the page gets no candidates. */
 export type PageProblem = 'unsupported' | 'origin-mismatch';
 
@@ -105,7 +110,9 @@ export type Request =
   | { readonly type: 'pair-cancel' }
   | { readonly type: 'fill'; readonly instance: string; readonly ref: string; readonly confirmed: boolean }
   | { readonly type: 'fill-code'; readonly instance: string; readonly ref: string }
-  | { readonly type: 'copy-code'; readonly instance: string; readonly ref: string }
+  /** `confirmed`: the popup's confirmation of a `site` match naming both hosts (a password or a code, as a fill). */
+  | { readonly type: 'copy'; readonly instance: string; readonly ref: string; readonly what: CopyWhat;
+    readonly confirmed: boolean }
   | { readonly type: 'disconnect' }
   | { readonly type: 'forget' }
   | { readonly type: 'save'; readonly instance: string }
@@ -122,8 +129,13 @@ export type Request =
  * guard (FORM_HIDDEN, NO_FORM, PAGE_CHANGED, NO_CODE_FIELD) or a local one (CONFIRM_SITE, NOT_FOUND …).
  */
 export type Outcome =
-  | { readonly kind: 'done'; readonly what: 'filled' | 'copied' | 'started' | 'opened' | 'disconnected' | 'forgotten'
+  | { readonly kind: 'done'; readonly what: 'filled' | 'started' | 'opened' | 'disconnected' | 'forgotten'
     | 'created' | 'updated' | 'cancelled' | 'picking' }
+  /**
+   * The app copied a value to the system clipboard (it clears it after 20 s). For a code, its period and the whole
+   * seconds it is still valid, never the code; nothing here is ever a value.
+   */
+  | { readonly kind: 'copied'; readonly what: CopyWhat; readonly period?: number; readonly remaining?: number }
   | { readonly kind: 'proposal'; readonly proposal: ProposalView }
   /** The page has a new-password field: the generate form, with the username of a visible field as a suggestion. */
   | { readonly kind: 'generate-form'; readonly username: string }
@@ -136,7 +148,7 @@ export interface Response {
 }
 
 const TYPES = new Set(['view', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel', 'fill', 'fill-code',
-  'copy-code', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel',
+  'copy', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel',
   'pick']);
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
@@ -182,8 +194,11 @@ export function parseRequest(value: unknown): Request | null {
       return isString(m.instance, 16) && isString(m.ref, 64) && typeof m.confirmed === 'boolean'
         ? { type: 'fill', instance: m.instance, ref: m.ref, confirmed: m.confirmed } : null;
     case 'fill-code':
-    case 'copy-code':
       return isString(m.instance, 16) && isString(m.ref, 64) ? { type: m.type, instance: m.instance, ref: m.ref } : null;
+    case 'copy':
+      return isString(m.instance, 16) && isString(m.ref, 64) && typeof m.what === 'string' && COPY_WHAT.has(m.what)
+        && typeof m.confirmed === 'boolean'
+        ? { type: 'copy', instance: m.instance, ref: m.ref, what: m.what as CopyWhat, confirmed: m.confirmed } : null;
     case 'save':
     case 'pick':
       return isString(m.instance, 16) ? { type: m.type, instance: m.instance } : null;

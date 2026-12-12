@@ -142,3 +142,7 @@ footer {
   margin-top: 12px;
   padding-top: 8px;
 }
+
+.countdown {
+  font-variant-numeric: tabular-nums;
+}

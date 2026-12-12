@@ -13,8 +13,8 @@ and the button inside web pages aim at **WCAG 2.2 level AA**, in English and in 
   the settings page renders again, the focus stays on the same control; a confirmation that opens takes the
   focus, *Cancel* gives it back; if the focused control is gone, the focus goes to the heading, never to the
   document. The inline button's ring has two colours (dark inside, white outside), so it shows on any page.
-* **Names, roles, states:** buttons are named by their text. *Fill*, *Fill code* and *Copy code* are also
-  described by the login's title and username, a confirmation's button by its question. The buttons that wait
+* **Names, roles, states:** buttons are named by their text. *Fill*, *Fill code*, *Copy username*, *Copy password* and
+  *Copy code* are also described by the login's title and username, a confirmation's button by its question. The buttons that wait
   600 ms before they take clicks (click-timing protection, see the README) are `aria-disabled` meanwhile: they
   stay focusable, are announced as unavailable, and are described by the reason; the description goes when
   they become available. A wrong pairing code marks the code field `aria-invalid` and describes it by the error.
@@ -22,7 +22,9 @@ and the button inside web pages aim at **WCAG 2.2 level AA**, in English and in 
   since the page's own language may differ; its icon is hidden from assistive technology.
 * **Announcements:** the popup has two live regions that stay in the page (a region added together with its text
   is not reliably read): `role="status"` for the state (for example "Hatchlock is locked.", "2 logins for
-  example.com.", the pairing step with the attempts left) and for notices such as "Hatchlock copied the code";
+  example.com.", the pairing step with the attempts left) and for notices such as "Code copied — cleared in 20 s." (with
+  the seconds the copied code stays valid, once); the countdown under that notice changes in place every second
+  outside every live region, and only its end ("The copied code has expired …") is announced, once;
   `role="alert"` for errors (a wrong code, a refused fill) and for the warning on a page that imitates a saved
   site. Each is said once, when it changes. The settings page announces "Saved.", a failed save, a refused
   permission and the result of disconnecting. A fill closes the popup, so there is nothing to announce there.

@@ -8,7 +8,7 @@ import type { Bridge, Connection } from '../bridge/bridge';
 import { BridgeFailure, HOST_EXITED, NO_HOST, PROTOCOL } from '../bridge/relay';
 import type { FillMode, FillResult } from '../page/inject';
 import {
-  MAX_USERNAME, type CandidateView, type GenerateOptions, type Outcome, type PageInfo, type PageProblem,
+  MAX_USERNAME, type CandidateView, type CopyWhat, type GenerateOptions, type Outcome, type PageInfo, type PageProblem,
   type ProposalView, type Request, type Response, type VaultView, type View,
 } from '../shared/messages';
 import { pageOf, type BrowserName } from '../shared/origin';
@@ -120,8 +120,8 @@ export class Controller {
         return { outcome: await this.fill(request.instance, request.ref, request.confirmed) };
       case 'fill-code':
         return { outcome: await this.fillCode(request.instance, request.ref) };
-      case 'copy-code':
-        return { outcome: await this.copyCode(request.instance, request.ref) };
+      case 'copy':
+        return { outcome: await this.copy(request.instance, request.ref, request.what, request.confirmed) };
       case 'disconnect': {
         this.current = null;
         const told = await this.bridge.disconnect();
@@ -578,15 +578,33 @@ export class Controller {
     }
   }
 
-  /** Copy the code: the app puts it on the system clipboard; the extension never touches the clipboard. */
-  private async copyCode(instance: string, ref: string): Promise<Outcome> {
+  /**
+   * *Copy username*, *Copy password*, *Copy code*: the app puts the value on the system clipboard and clears it after
+   * 20 s; the extension never touches the clipboard and never sees the value (concept 5.3). Only for a candidate of
+   * the last view, on the same page; the answer tells what was copied and, for a code, how long it is valid.
+   * A password or a code is the same exposure as a fill: the settings' switch of fills applies (*Fill logins* to
+   * the password, *Fill one-time codes* to the code), and a `site` match needs the popup's confirmation naming both
+   * hosts. A username is listed anyway: no switch, no confirmation.
+   */
+  private async copy(instance: string, ref: string, what: CopyWhat, confirmed: boolean): Promise<Outcome> {
     try {
+      const settings = await this.settings();
+      if (what === 'password' && !settings.fillLogins) {
+        throw new BridgeFailure(FILL_LOGINS_OFF);
+      }
+      if (what === 'totp' && !settings.fillCodes) {
+        throw new BridgeFailure(FILL_CODES_OFF);
+      }
       const { current, candidate, session } = await this.chosen(instance, ref);
-      if (!candidate.hasTotp) {
+      if (what === 'totp' && !candidate.hasTotp) {
         throw new BridgeFailure('NO_TOTP');
       }
-      await this.bridge.copyTotp(session, ref, current.page);
-      return { kind: 'done', what: 'copied' };
+      const site = what !== 'username' && candidate.match === 'site';
+      if (site && !confirmed) {
+        throw new BridgeFailure('CONFIRM_SITE');
+      }
+      const copied = await this.bridge.copy(session, ref, current.page, what, site);
+      return { kind: 'copied', ...copied };
     } catch (e) {
       return { kind: 'failed', code: codeOf(e) };
     }

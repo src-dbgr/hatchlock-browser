@@ -8,7 +8,9 @@
  * a secret answer is handed to the caller, which wipes it after the fill.
  */
 
-import type { CandidateView, GenerateOptions, PageInfo, ProposalView, VaultView } from '../shared/messages';
+import type {
+  CandidateView, CopyWhat, GenerateOptions, PageInfo, ProposalView, VaultView,
+} from '../shared/messages';
 import { lookalikeOf } from '../shared/origin';
 import { fromBase64, importPairingKey } from './crypto';
 import type { PairingStore } from './pairing-store';
@@ -98,6 +100,40 @@ export function parseCandidates(instance: string, message: Message, pageHost: st
 }
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
+
+/** What the app says it copied: `what`, and for a code its period and the seconds left; never a value. */
+export interface Copied {
+  readonly what: CopyWhat;
+  readonly period?: number;
+  readonly remaining?: number;
+}
+
+/** The longest TOTP period the extension accepts in a `copied` answer (seconds). */
+const MAX_PERIOD = 3600;
+
+/**
+ * Checks the app's `copied` answer strictly: exactly `type` and the `what` that was asked for, and for a code a whole
+ * `period` and `remaining` (1 to `period`). Anything else, a value above all, is a protocol failure.
+ */
+export function parseCopied(message: Message, what: CopyWhat): Copied {
+  const keys = Object.keys(message).sort().join(',');
+  if (message.type !== 'copied' || message.what !== what) {
+    throw new BridgeFailure(PROTOCOL);
+  }
+  if (what !== 'totp') {
+    if (keys !== 'type,what') {
+      throw new BridgeFailure(PROTOCOL);
+    }
+    return { what };
+  }
+  const { period, remaining } = message;
+  if (keys !== 'period,remaining,type,what' || !Number.isInteger(period) || !Number.isInteger(remaining)
+    || (period as number) < 1 || (period as number) > MAX_PERIOD || (remaining as number) < 1
+    || (remaining as number) > (period as number)) {
+    throw new BridgeFailure(PROTOCOL);
+  }
+  return { what, period: period as number, remaining: remaining as number };
+}
 
 /** Checks a `proposal` answer for the request of `kind` on the page `pageHost`; anything malformed is PROTOCOL. */
 export function parseProposal(instance: string, message: Message, kind: 'save' | 'generate',
@@ -347,15 +383,22 @@ export class Bridge {
     return answer;
   }
 
-  /** `copyTotp`: the app copies the current code to the system clipboard; the code never enters the browser. */
-  async copyTotp(session: Session, ref: string, page: PageInfo): Promise<void> {
-    const answer = await session.request({ type: 'copyTotp', ref, scheme: page.scheme, host: page.host,
-      port: page.port });
+  /**
+   * `copy`: the app copies the username, the password or the current code to the system clipboard and clears it
+   * after 20 s; the value never crosses the bridge and never passes through the extension. Resolves with what the app says
+   * it copied (for a code, its period and the seconds left).
+   */
+  async copy(session: Session, ref: string, page: PageInfo, what: CopyWhat, confirmed = false): Promise<Copied> {
+    // `confirmed` only for the confirmed copy of a `site` match: the app refuses that copy without it
+    const answer = await session.request({ type: 'copy', ref, scheme: page.scheme, host: page.host,
+      port: page.port, what, ...(confirmed ? { confirmed: true } : {}) });
     const message = json(session, answer);
     throwIfError(message);
-    if (message.type !== 'ok') {
-      session.end();
-      throw new BridgeFailure(PROTOCOL);
+    try {
+      return parseCopied(message, what);
+    } catch (e) {
+      session.end(); // a malformed answer: the other side does not follow the protocol
+      throw e;
     }
   }
 

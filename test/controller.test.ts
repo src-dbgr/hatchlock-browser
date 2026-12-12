@@ -243,15 +243,41 @@ describe('fill', () => {
     expect(injector.calls.filter((c) => c.write)).toEqual([]);
   });
 
-  it('fills a code and copies a code through the app', async () => {
+  it('fills a code and has the app copy the code, the password and the username', async () => {
     const [exact] = await ready();
     injector.result = { ok: true, username: false, password: false, code: true };
     expect((await controller.handle({ type: 'fill-code', instance: A, ref: exact!.ref })).outcome)
       .toEqual({ kind: 'done', what: 'filled' });
     expect(injector.calls.at(-1)).toMatchObject({ mode: 'code', write: true, first: '654321' });
-    expect((await controller.handle({ type: 'copy-code', instance: A, ref: exact!.ref })).outcome)
-      .toEqual({ kind: 'done', what: 'copied' });
-    expect(app.copied).toEqual(['654321']);
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'totp', confirmed: false })).outcome)
+      .toEqual({ kind: 'copied', what: 'totp', period: 30, remaining: 17 });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'password', confirmed: false })).outcome)
+      .toEqual({ kind: 'copied', what: 'password' });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'username', confirmed: false })).outcome)
+      .toEqual({ kind: 'copied', what: 'username' });
+    expect(app.copied).toHaveLength(3);
+    expect(app.copied[0]).toBe('654321');
+    // nothing was written into the page and no secret frame was asked for by a copy
+    expect(injector.calls.filter((c) => c.write)).toHaveLength(1);
+    expect(app.requests.filter((r) => r.type === 'secret').map((r) => r.what)).toEqual(['totp']);
+  });
+
+  it('a site match: its password and code are copied only after the confirmation, its username at once', async () => {
+    const [, site] = await ready();
+    expect(site!.match).toBe('site');
+    for (const what of ['password', 'totp'] as const) {
+      expect((await controller.handle({ type: 'copy', instance: A, ref: site!.ref, what, confirmed: false }))
+        .outcome).toEqual({ kind: 'failed', code: what === 'totp' ? 'NO_TOTP' : 'CONFIRM_SITE' });
+    }
+    expect(app.requests.filter((r) => r.type === 'copy')).toEqual([]);
+    expect((await controller.handle({ type: 'copy', instance: A, ref: site!.ref, what: 'username', confirmed: false }))
+      .outcome).toEqual({ kind: 'copied', what: 'username' });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: site!.ref, what: 'password', confirmed: true }))
+      .outcome).toEqual({ kind: 'copied', what: 'password' });
+    expect(app.copied).toEqual(['bob', 'pw-bob']);
+    // the app gets the confirmation with the request: it refuses the site match's password without it
+    const sent = app.requests.filter((r) => r.type === 'copy');
+    expect(sent.map((r) => r.confirmed)).toEqual([undefined, true]);
   });
 
   it('disconnects', async () => {
@@ -281,7 +307,7 @@ describe('the switches of the options page', () => {
       .toEqual({ kind: 'done', what: 'filled' });
   });
 
-  it('fill codes off: refuses with FILL_CODES_OFF; logins and Copy code still work', async () => {
+  it('fill codes off: refuses with FILL_CODES_OFF, also Copy code (the same exposure); logins still work', async () => {
     const [exact] = await ready();
     settings = { ...DEFAULT_SETTINGS, fillCodes: false };
     expect((await controller.handle({ type: 'fill-code', instance: A, ref: exact!.ref })).outcome)
@@ -290,8 +316,23 @@ describe('the switches of the options page', () => {
     expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
     expect((await controller.handle({ type: 'fill', instance: A, ref: exact!.ref, confirmed: false })).outcome)
       .toEqual({ kind: 'done', what: 'filled' });
-    expect((await controller.handle({ type: 'copy-code', instance: A, ref: exact!.ref })).outcome)
-      .toEqual({ kind: 'done', what: 'copied' });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'totp', confirmed: false })).outcome)
+      .toEqual({ kind: 'failed', code: 'FILL_CODES_OFF' });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'password', confirmed: false }))
+      .outcome).toMatchObject({ kind: 'copied', what: 'password' });
+    expect(app.requests.filter((r) => r.type === 'copy').map((r) => r.what)).toEqual(['password']);
+  });
+
+  it('fill logins off: refuses Copy password too; Copy username and Copy code still work', async () => {
+    const [exact] = await ready();
+    settings = { ...DEFAULT_SETTINGS, fillLogins: false };
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'password', confirmed: false }))
+      .outcome).toEqual({ kind: 'failed', code: 'FILL_LOGINS_OFF' });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'username', confirmed: false }))
+      .outcome).toEqual({ kind: 'copied', what: 'username' });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'totp', confirmed: false }))
+      .outcome).toMatchObject({ kind: 'copied', what: 'totp' });
+    expect(app.copied).toEqual(['ann', '654321']);
   });
 
   it('reads the settings for every click, so a change applies to the next one', async () => {

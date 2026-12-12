@@ -241,10 +241,12 @@ class AppConnection {
           ...(lookalike === undefined ? {} : { lookalike }) }));
       }
       case 'secret':
+      case 'copy':
       case 'copyTotp': {
         const ref = session.refs.get(String(request.ref));
         if (ref === undefined || ref.origin !== origin) return this.seal(json(err('NOT_FOUND')));
         const what = request.type === 'copyTotp' ? 'totp' : String(request.what);
+        if (!['username', 'password', 'totp'].includes(what)) return this.seal(json(err('BAD_REQUEST')));
         if (what !== 'username' && this.instance.secretError !== undefined) {
           return this.seal(json(err(this.instance.secretError)));
         }
@@ -252,6 +254,16 @@ class AppConnection {
         if (request.type === 'copyTotp') {
           this.app.copied.push(ref.login.totp!);
           return this.seal(json({ type: 'ok' }));
+        }
+        if (request.type === 'copy' && what !== 'username' && ref.login.match === 'site'
+          && request.confirmed !== true) {
+          return this.seal(json(err('CONFIRM_SITE'))); // as the app: a site match only after the confirmation
+        }
+        if (request.type === 'copy') {
+          // as the app: the value goes onto its own clipboard, the answer names only what (and a code's time)
+          this.app.copied.push(what === 'username' ? ref.login.username : what === 'password' ? ref.login.password
+            : ref.login.totp!);
+          return this.seal(json({ type: 'copied', what, ...(what === 'totp' ? { period: 30, remaining: 17 } : {}) }));
         }
         const value = what === 'username' ? ref.login.username : what === 'password' ? ref.login.password
           : ref.login.totp!;

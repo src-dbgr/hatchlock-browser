@@ -22,8 +22,15 @@ section "Browser bridge" (the protocol).
   * Connected: the logins of the current page's origin, grouped by vault, with title, username and
     the matched host. *Fill* writes username and password into the page. A login of another
     address of the same site (a `site` match) needs a second click on a confirmation that names
-    both hosts. *Copy code* makes the app copy the current one-time code to the clipboard; *Fill
-    code* writes it into a field marked `autocomplete="one-time-code"`.
+    both hosts. *Copy username*, *Copy password* and *Copy code* make the **app** copy the value to the
+    system clipboard and clear it after 20 seconds if it still holds it: the value never comes into the
+    browser, and the popup says "Copied — cleared in 20 s" (for a code, also how many seconds it stays
+    valid). A copied password or code counts against the app's budgets like a fill, needs the app's
+    confirmation for a protected login and, for a login of another address of the site, the same
+    confirmation naming both hosts as *Fill*; a copied username counts as a lookup. *Fill* stays the
+    main button: a copy reaches the whole system's clipboard (other programs, a clipboard history or
+    sync) for up to 20 seconds, and the app clears it at once when it locks. *Fill code* writes the
+    code into a field marked `autocomplete="one-time-code"`.
   * A page without logins that resembles a saved site gets, instead of "No logins", a warning that
     names both hosts (with the punycode of a confusable one) when the resemblance is strong (a
     homograph, `github.com.evil.example`, `paypal.secure-login.com`): "This is not github.com"; or a
@@ -68,8 +75,8 @@ section "Browser bridge" (the protocol).
     each only turns a feature off, or on where it still needs your click in Hatchlock's own UI (and, for the
     menu, a permission the browser grants only on your click); the appearance changes colours.
   * *Fill logins* and *Fill one-time codes* (both on by default). Turned off, the background refuses the click
-    (`FILL_LOGINS_OFF`, `FILL_CODES_OFF`) before it asks the app for anything, and the popup says so. *Copy code*
-    is not affected.
+    (`FILL_LOGINS_OFF`, `FILL_CODES_OFF`) before it asks the app for anything, and the popup says so. They apply to
+    *Copy password* and *Copy code* too (the same exposure); *Copy username* is not affected.
   * *Menu inside the page* (off by default). Turning it on asks the browser for the permission to access the
     websites you visit (`http://*/*`, `https://*/*`): the button has to be added to their pages. The menu looks
     there only at which focused field is a login field and where it is. If the browser refuses, the menu stays off; if the
@@ -119,7 +126,8 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   `direction || sequence`; each side accepts only the next sequence number. Any failure ends the
   session. The relay forwards opaque frames and never sees a password or a code.
 * **What the extension can ask for:** the candidates of one origin (scheme, host, port: never a
-  path or a full URL), one secret of one listed candidate, `copyTotp`, `unpair`, and `pick` (a picker
+  path or a full URL), one secret of one listed candidate, `copy` (the app copies a username, password or code of
+  one listed candidate to the system clipboard), `unpair`, and `pick` (a picker
   in the app for the page's origin; the login chosen there comes with the next lookup). No listing, no
   search. The app enforces its own budgets (20 secrets per unlock, 60 per pairing and day, then a
   click in the app per secret: `CONFIRM_IN_APP`), re-prompt (`REPROMPT`: confirm in the app), and
@@ -213,7 +221,7 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
     most once a minute), so a restarted service worker still knows an open window; an expired expectation is
     refused, but the window is never closed for it; Firefox keeps them in memory (if its background is restarted, an open window stops working and
     has to be opened again). The fill then goes into that tab, as for the toolbar popup.
-  * In the popup and in that window, *Fill*, *Fill code*, *Copy code* and *Disconnect* are unavailable
+  * In the popup and in that window, *Fill*, *Fill code*, the copy buttons and *Disconnect* are unavailable
     (`aria-disabled`, so they keep the keyboard focus and a screen reader announces them as unavailable, with the
     reason) and ignore clicks until the list has been shown, with the window focused, for 600 ms; the time restarts on
     every re-render, when the window gets the focus back, and on every pointer press or key press while the
