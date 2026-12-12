@@ -35,8 +35,11 @@ describe('an http page', () => {
     expect(await fillPage(ORIGIN, 'card', true, '', '', { 'cc-number': '4111111111111111' }))
       .toEqual({ ok: false, reason: 'NOT_SECURE' });
     expect((document.getElementById('number') as HTMLInputElement).value).toBe('');
-    expect(await fillPage(ORIGIN, 'identity', true, '', '', { 'given-name': 'Ann', 'postal-code': '8001' }))
-      .toMatchObject({ ok: true, parts: ['given-name', 'postal-code'] });
+    const values = { 'given-name': 'Ann', 'postal-code': '8001' };
+    const check = await fillPage(ORIGIN, 'identity', false, '', '', values);
+    expect(check).toMatchObject({ ok: true, parts: ['given-name', 'postal-code'] });
+    expect(await fillPage(ORIGIN, 'identity', true, '', '', values, check.ok ? check.targets : []))
+      .toMatchObject({ ok: true });
     expect((document.getElementById('zip') as HTMLInputElement).value).toBe('8001');
   });
 });

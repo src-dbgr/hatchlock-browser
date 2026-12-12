@@ -9,7 +9,7 @@ import { BridgeFailure, HOST_EXITED, NO_HOST, PROTOCOL } from '../bridge/relay';
 import type { FillMode, FillResult } from '../page/inject';
 import {
   MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer, type CopyWhat, type GenerateOptions,
-  type ItemKind, type ItemView, type Outcome, type PageInfo, type PageProblem, type ProposalView, type Request,
+  needsSecondClick, type ItemKind, type ItemView, type Outcome, type PageInfo, type PageProblem, type ProposalView, type Request,
   type Response, type VaultView, type View,
 } from '../shared/messages';
 import { pageOf, type BrowserName } from '../shared/origin';
@@ -53,7 +53,7 @@ export interface Injector {
   /** Injects the probe into the tab's top frame; null if the page does not allow it (browser pages, the store). */
   probe(tabId: number): Promise<{ readonly origin: string; readonly target: InjectTarget } | null>;
   fill(target: InjectTarget, expectedOrigin: string, mode: FillMode, write: boolean, first: string,
-    second: string, values?: Readonly<Record<string, string>>): Promise<FillResult | null>;
+    second: string, values?: Readonly<Record<string, string>>, expected?: readonly string[]): Promise<FillResult | null>;
 }
 
 interface Current {
@@ -63,6 +63,8 @@ interface Current {
   readonly candidates: ReadonlyMap<string, CandidateView>;
   /** The cards and identities offered for the page's form (concept 5.7). */
   readonly items: ReadonlyMap<string, ItemView>;
+  /** The parts the popup named for each kind: a fill gives no other. */
+  readonly formParts: { readonly card: readonly string[]; readonly identity: readonly string[] };
   /** A vault said that the page imitates a saved site (strong): nothing is offered there, not even a picker. */
   readonly imitation: boolean;
 }
@@ -175,7 +177,7 @@ export class Controller {
       case 'open-health':
         return { outcome: await this.openHealth(request.instance, request.ref) };
       case 'fill-item':
-        return { outcome: await this.fillItem(request.instance, request.ref) };
+        return { outcome: await this.fillItem(request.instance, request.ref, request.confirmed) };
     }
   }
 
@@ -258,8 +260,11 @@ export class Controller {
       }
     }
     const imitation = vaults.some((v) => v.lookalike?.kind === 'strong');
+    let formParts: { card: readonly string[]; identity: readonly string[] } = { card: [], identity: [] };
     if (!imitation) {
-      lookupProblem = await this.addItems(open.map((o) => o.session), page, probed.target, vaults) ?? lookupProblem;
+      const added = await this.addItems(open.map((o) => o.session), page, probed.target, vaults);
+      lookupProblem = added.problem ?? lookupProblem;
+      formParts = added.parts;
     }
     if (!retried && open.some(({ session }) => !session.alive)) {
       return this.view(tabId, true);
@@ -274,10 +279,11 @@ export class Controller {
         items.set(key(item.instance, item.ref), item);
       }
     }
-    this.current = { tabId, page, target: probed.target, candidates, items, imitation };
+    this.current = { tabId, page, target: probed.target, candidates, items, formParts, imitation };
     const codeOffer = await this.codeOffer(this.current);
+    const anyItems = items.size > 0;
     return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem,
-      ...(codeOffer === null ? {} : { codeOffer }) };
+      ...(codeOffer === null ? {} : { codeOffer }), ...(anyItems ? { formParts } : {}) };
   }
 
   /**
@@ -308,12 +314,14 @@ export class Controller {
    * page that imitates a saved site. Each vault's list goes into its view. Returns a lookup's failure, if any.
    */
   private async addItems(sessions: readonly NonNullable<Connection['session']>[], page: PageInfo, target: InjectTarget,
-    vaults: VaultView[]): Promise<string | null> {
+    vaults: VaultView[]): Promise<{ problem: string | null; parts: { card: readonly string[];
+      identity: readonly string[] } }> {
+    const none = { problem: null, parts: { card: [], identity: [] } };
     const settings = await this.settings();
     if (!settings.cards && !settings.identities) {
-      return null;
+      return none;
     }
-    let forms: { readonly card: boolean; readonly identity: boolean } | undefined;
+    let forms: Extract<FillResult, { ok: true }>['forms'];
     try {
       const result = await this.injector.fill(target, page.origin, 'forms', false, '', '');
       forms = result?.ok === true ? result.forms : undefined;
@@ -327,8 +335,8 @@ export class Controller {
     if (forms?.identity === true && settings.identities) {
       kinds.push('identity');
     }
-    if (kinds.length === 0) {
-      return null;
+    if (forms === undefined || kinds.length === 0) {
+      return none;
     }
     let problem: string | null = null;
     for (const session of sessions) {
@@ -347,7 +355,8 @@ export class Controller {
         }
       }
     }
-    return problem;
+    return { problem, parts: { card: kinds.includes('card') ? forms.cardParts : [],
+      identity: kinds.includes('identity') ? forms.identityParts : [] } };
   }
 
   private noSession(connections: readonly Connection[]): View {
@@ -441,12 +450,12 @@ export class Controller {
   }
 
   private async write(current: Current, mode: FillMode, first: string, second: string,
-    values?: Readonly<Record<string, string>>): Promise<void> {
+    values?: Readonly<Record<string, string>>, expected?: readonly string[]): Promise<void> {
     let result: FillResult | null;
     try {
       result = values === undefined
         ? await this.injector.fill(current.target, current.page.origin, mode, true, first, second)
-        : await this.injector.fill(current.target, current.page.origin, mode, true, first, second, values);
+        : await this.injector.fill(current.target, current.page.origin, mode, true, first, second, values, expected);
     } catch {
       result = null;
     }
@@ -575,7 +584,7 @@ export class Controller {
    * form is checked first (which fields, all checks of 7.3) and only the parts those fields need are asked for, so
    * the app gives nothing else; then the fill script checks everything again and writes. The values are dropped.
    */
-  private async fillItem(instance: string, ref: string): Promise<Outcome> {
+  private async fillItem(instance: string, ref: string, confirmed: boolean): Promise<Outcome> {
     try {
       const current = this.current;
       const item = current?.items.get(key(instance, ref));
@@ -599,6 +608,15 @@ export class Controller {
       if (parts.length === 0) {
         throw new BridgeFailure('NO_FORM_FIELDS');
       }
+      // only the parts the popup named for this form (the page changed its form since: nothing)
+      const named = current.formParts[item.kind];
+      if (parts.some((p) => !named.includes(p))) {
+        throw new BridgeFailure('PAGE_CHANGED');
+      }
+      // an identity's birth date, address and phone, and every fill on an http page: only with the second click
+      if (item.kind === 'identity' && needsSecondClick(parts, page.page.scheme) && !confirmed) {
+        throw new BridgeFailure('CONFIRM_PARTS');
+      }
       let values: Map<string, string> | null = await this.bridge.values(session, ref, page.page, item.kind, parts);
       try {
         const args: Record<string, string> = {};
@@ -608,7 +626,7 @@ export class Controller {
             args[part] = value;
           }
         }
-        await this.write(page, item.kind, '', '', args);
+        await this.write(page, item.kind, '', '', args, found.targets ?? []);
       } finally {
         values.clear();
         values = null;
@@ -616,6 +634,9 @@ export class Controller {
       return { kind: 'done', what: 'filled' };
     } catch (e) {
       const code = codeOf(e);
+      if (code === 'CONFIRM_IN_APP' && this.current?.items.get(key(instance, ref))?.kind === 'card') {
+        return { kind: 'failed', code: 'CARD_CONFIRM' }; // every card is confirmed in the app
+      }
       return { kind: 'failed', code: ITEM_CODES[code] ?? code };
     }
   }

@@ -804,12 +804,73 @@
     }
   },
   "items_truncated": {
-    "message": "Only the first 10 of each kind are listed."
-  },
-  "items_protectedHint": {
-    "message": "Protected: Hatchlock asks for your master passphrase in the app first."
+    "message": "Only the first 10 of each kind are listed (favourites first); the others cannot be filled from the browser. Make an entry a favourite in Hatchlock to list it here."
   },
   "err_itemReprompt": {
     "message": "This entry is protected: confirm it with your master passphrase in the Hatchlock app, then click again."
+  },
+  "err_cardConfirm": {
+    "message": "Hatchlock asks you to allow this card in the app: it names the card and this page. Allow it there, then click Fill again."
+  },
+  "err_noIdentities": {
+    "message": "Allow this browser to fill identities in the Hatchlock app, then click again."
+  },
+  "err_confirmParts": {
+    "message": "Confirm which details this form receives, then click Fill again."
+  },
+  "items_receives": {
+    "message": "This form receives: $PARTS$.",
+    "placeholders": {
+      "parts": {
+        "content": "$1"
+      }
+    }
+  },
+  "items_notSecure": {
+    "message": "This page is not secure (http): anything filled here can be read on the network."
+  },
+  "confirm_itemParts": {
+    "message": "Also fill your $PARTS$ into this page?",
+    "placeholders": {
+      "parts": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm_itemHttp": {
+    "message": "Fill this identity into a page that is not secure?"
+  },
+  "part_holder": {
+    "message": "cardholder"
+  },
+  "part_number": {
+    "message": "card number"
+  },
+  "part_expiry": {
+    "message": "expiry"
+  },
+  "part_csc": {
+    "message": "security code"
+  },
+  "part_brand": {
+    "message": "brand"
+  },
+  "part_name": {
+    "message": "name"
+  },
+  "part_email": {
+    "message": "e-mail"
+  },
+  "part_tel": {
+    "message": "phone"
+  },
+  "part_organization": {
+    "message": "company"
+  },
+  "part_address": {
+    "message": "address"
+  },
+  "part_birthDate": {
+    "message": "birth date"
   }
 }

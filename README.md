@@ -76,16 +76,23 @@ section "Browser bridge" (the protocol).
   * **Cards and identities** on a page with a payment form or an address or contact form (fields marked with
     autocomplete tokens such as `cc-number`, `cc-exp`, `postal-code`, `email`, or for an address form without
     tokens fields plainly named `firstname`, `zip`, `city` …): under *Payment cards* and *Identities* the popup
-    lists at most 10 of each from the app, with a title, a card's brand and last four digits, and whether it is
-    protected; never a number, a name or an address. *Fill* (guarded like every fill) checks the form first and
-    asks the app for exactly the parts its visible fields need (a page with only a postal-code field gets only
-    the postal code), each part only into the field marked for it: the card number only into `cc-number`, the
-    security code only into `cc-csc`; split expiry fields, month and year selects, a two-digit year and
-    `MM/YY` or `MM/YYYY` inputs are filled in the form they take; a value that does not fit a field (longer
-    than it allows, no matching option) leaves that field alone. Never a card's PIN or an identity's document
-    number. Cards only on `https` pages; neither kind on a page that imitates a saved site, nor inside frames.
-    A protected card (the app turns re-prompt on for new cards) needs your master passphrase in the Hatchlock
-    app for each fill. Each fill counts as one secret of the app's budgets and shows in the app as it happens.
+    lists the first 10 of each from the app (favourites first; the others cannot be filled from the browser), with
+    a title, a card's brand and last four digits, and whether it is protected; never a number, a name or an
+    address. It names the details the form will receive ("This form receives: name, e-mail, address"). *Fill*
+    (guarded like every fill) checks the form again and asks the app for exactly the parts of the fields the page
+    marks for them, each part only into its own field: the card number only into `cc-number`, the security code
+    only into `cc-csc`; split expiry fields, month and year selects, a two-digit year and `MM/YY` or `MM/YYYY`
+    inputs are filled in the form they take; a value that does not fit a field leaves that field alone. Fields
+    that look disguised (smaller than 16×16 pixels, much lower than the form's other fields, or with invisible
+    text) are not filled, and the fill writes only into exactly the fields it checked. Never a card's PIN or an
+    identity's document number. Cards only on `https` pages; neither kind on a page that imitates a saved site,
+    nor inside frames.
+    * **Every card** needs your click in the Hatchlock app, which names the card and the page (a protected card
+      asks for your master passphrase there instead; the app turns that on for new and imported cards).
+    * **Identities** need *May fill identities* for this browser, granted in the app (off by default; the app asks
+      at the first fill). An identity's address, phone and birth date, and every identity on an `http` page
+      (which the popup marks as not secure), need a second click in the popup that names them.
+    * Each fill counts as one secret of the app's budgets and shows in the app as it happens.
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
 * **Menu inside the page** (off by default; turn it on in the settings): a small Hatchlock button

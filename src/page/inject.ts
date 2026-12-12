@@ -30,8 +30,17 @@ export type FillResult =
     readonly suggestion?: string;
     /** `card`, `identity`: the parts (autocomplete tokens) the checked fields need, each once. */
     readonly parts?: readonly string[];
-    /** `forms`: whether the page has a visible payment form, and an address or contact form. */
-    readonly forms?: { readonly card: boolean; readonly identity: boolean };
+    /**
+     * `card`, `identity`: the checked targets (`part@index` of the field among the page's fields), which the write
+     * pass must find again exactly.
+     */
+    readonly targets?: readonly string[];
+    /**
+     * `forms`: whether the page has a visible payment form, and an address or contact form, and the parts the form a
+     * fill would take (the focused field's, else the only one) would receive.
+     */
+    readonly forms?: { readonly card: boolean; readonly identity: boolean; readonly cardParts: readonly string[];
+      readonly identityParts: readonly string[] };
   }
   | {
     readonly ok: false; readonly reason: 'PAGE_CHANGED' | 'NOT_TOP' | 'NO_FORM' | 'NO_CODE_FIELD' | 'FORM_HIDDEN'
@@ -50,9 +59,11 @@ export type FillResult =
  * @param first the username (login) or the code (code)
  * @param second the password (login; empty for code)
  * @param values `card`, `identity`: the value of each part the app gave (only parts the check asked for)
+ * @param expected `card`, `identity` with `write`: the targets of the check pass; any other set writes nothing
  */
 export async function fillPage(expectedOrigin: string, mode: FillMode, write: boolean, first: string,
-  second: string, values: Readonly<Record<string, string>> = {}): Promise<FillResult> {
+  second: string, values: Readonly<Record<string, string>> = {},
+  expected: readonly string[] = []): Promise<FillResult> {
   // -------- accessors and methods from the prototypes, never from the page's objects
   const proto = (target: object, name: string): PropertyDescriptor => {
     let o: object | null = target;
@@ -320,7 +331,7 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   const focusedInput = focused instanceof HTMLInputElement ? focused : null;
   let targets: HTMLElement[];
   /** `card`, `identity`: each target field and the part it takes. */
-  let formTargets: { readonly el: HTMLElement; readonly part: string }[] = [];
+  let formTargets: { readonly el: HTMLElement; readonly part: string; readonly index: number }[] = [];
   let userField: HTMLInputElement | null = null;
   let passField: HTMLInputElement | null = null;
   let codeField: HTMLInputElement | null = null;
@@ -418,46 +429,92 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
       const formIndex = form === null ? -1 : forms.indexOf(form as HTMLFormElement);
       return { part, card: CARD.has(part), group: `${formIndex}|${section}|${shipping}` };
     };
+    const NONE = { card: false, identity: false, cardParts: [], identityParts: [] };
+    // a page this large is not searched (the checks of every field would take too long): nothing is offered
+    const all = Array.from(qsa.call(doc, 'input, select, textarea') as NodeListOf<HTMLElement>);
+    if (all.length > 300 || qsa.call(doc, '*').length > 20000) {
+      return mode === 'forms' ? { ok: true, username: false, password: false, code: false, forms: NONE }
+        : { ok: false, reason: 'NO_FORM_FIELDS' };
+    }
     const forms: HTMLFormElement[] = Array.from(qsa.call(doc, 'form') as NodeListOf<HTMLFormElement>);
-    const fields = Array.from(qsa.call(doc, 'input, select, textarea') as NodeListOf<HTMLElement>)
-      .map((el) => ({ el, field: fieldOf(el) }))
-      .filter((x): x is { el: HTMLElement; field: { part: string; card: boolean; group: string } } => x.field !== null);
-    const visible = fields.filter((x) => usable(x.el));
-    /** A group is a payment form with any card field, an address or contact form with two parts of an identity. */
-    const groupsOf = (card: boolean): Map<string, { el: HTMLElement; part: string }[]> => {
-      const groups = new Map<string, { el: HTMLElement; part: string }[]>();
+    const fields = all
+      .map((el, index) => ({ el, index, field: fieldOf(el) }))
+      .filter((x): x is { el: HTMLElement; index: number; field: { part: string; card: boolean; group: string } } =>
+        x.field !== null);
+    /** A colour as [r, g, b, alpha]; null if it does not parse. */
+    const rgba = (value: string): number[] | null => {
+      const m = /^rgba?\(([^)]+)\)$/.exec(value.replace(/\s/g, ''));
+      const parts = m?.[1]?.split(',').map(Number) ?? [];
+      return parts.length < 3 || parts.some(Number.isNaN) ? null : [...parts.slice(0, 3), parts[3] ?? 1];
+    };
+    /** Against disguised fields: 16x16 at least, and a text colour that is not transparent nor the background's. */
+    const plain = (el: HTMLElement): boolean => {
+      const r = getRect.call(el);
+      if (r.width < 16 || r.height < 16) {
+        return false;
+      }
+      const style = computed(el);
+      const color = rgba(style.color);
+      const background = rgba(style.backgroundColor);
+      if (color !== null && color[3] === 0) {
+        return false;
+      }
+      return color === null || background === null || background[3] === 0
+        || color.slice(0, 3).join() !== background.slice(0, 3).join();
+    };
+    const visible = fields.filter((x) => usable(x.el) && plain(x.el));
+    /**
+     * A group is a payment form with any card field, an address or contact form with two parts of an identity; a
+     * field less than half as high as the group's tallest is no target (a disguised one).
+     */
+    const groupsOf = (card: boolean): Map<string, { el: HTMLElement; part: string; index: number }[]> => {
+      const groups = new Map<string, { el: HTMLElement; part: string; index: number }[]>();
       for (const x of visible) {
         if (x.field.card === card) {
           const list = groups.get(x.field.group) ?? [];
-          list.push({ el: x.el, part: x.field.part });
+          list.push({ el: x.el, part: x.field.part, index: x.index });
           groups.set(x.field.group, list);
         }
       }
       for (const [key, list] of [...groups]) {
-        if (!card && new Set(list.map((x) => x.part)).size < 2) {
+        const tallest = Math.max(...list.map((x) => getRect.call(x.el).height));
+        const kept = list.filter((x) => getRect.call(x.el).height * 2 >= tallest);
+        if (!card && new Set(kept.map((x) => x.part)).size < 2) {
           groups.delete(key); // an e-mail field alone (a login, a newsletter) is no address form
+        } else {
+          groups.set(key, kept);
         }
       }
       return groups;
     };
-    if (mode === 'forms') {
-      return { ok: true, username: false, password: false, code: false,
-        forms: { card: expectedOrigin.startsWith('https:') && groupsOf(true).size > 0,
-          identity: groupsOf(false).size > 0 } };
-    }
-    const groups = groupsOf(mode === 'card');
     const focusedField = focused instanceof HTMLElement ? fields.find((x) => x.el === focused) : undefined;
-    let chosen: { el: HTMLElement; part: string }[] | undefined;
-    if (focusedField !== undefined && focusedField.field.card === (mode === 'card')) {
-      chosen = groups.get(focusedField.field.group);
-    } else if (groups.size === 1) {
-      chosen = [...groups.values()][0];
+    /** The group a fill of this kind takes: the focused field's, else the only one; and how many there are. */
+    const chosenOf = (card: boolean) => {
+      const groups = groupsOf(card);
+      const chosen = focusedField !== undefined && focusedField.field.card === card
+        ? groups.get(focusedField.field.group) : groups.size === 1 ? [...groups.values()][0] : undefined;
+      return { groups, chosen };
+    };
+    const partsOf = (list: readonly { part: string }[] | undefined): string[] =>
+      [...new Set((list ?? []).map((x) => x.part))];
+    if (mode === 'forms') {
+      const cards = chosenOf(true);
+      const identities = chosenOf(false);
+      const secure = expectedOrigin.startsWith('https:');
+      return { ok: true, username: false, password: false, code: false,
+        forms: { card: secure && cards.groups.size > 0, identity: identities.groups.size > 0,
+          cardParts: secure ? partsOf(cards.chosen) : [], identityParts: partsOf(identities.chosen) } };
     }
+    const { groups, chosen } = chosenOf(mode === 'card');
     if (chosen === undefined || chosen.length === 0) {
       return { ok: false, reason: groups.size > 1 ? 'NO_FORM' : 'NO_FORM_FIELDS' };
     }
     formTargets = chosen;
     targets = chosen.map((x) => x.el);
+    // the write pass writes only into exactly the targets the check pass found (concept 7.3)
+    if (write && (expected.length !== chosen.length || chosen.some((x, i) => expected[i] !== `${x.part}@${x.index}`))) {
+      return { ok: false, reason: 'PAGE_CHANGED' };
+    }
   } else if (mode === 'save' || mode === 'new') {
     if (mode === 'save' && write) {
       return { ok: false, reason: 'NO_FORM' }; // reading never writes
@@ -617,7 +674,8 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
    */
   function writeForm(): FillResult {
     const parts = [...new Set(formTargets.map((x) => x.part))];
-    const found = { ok: true as const, username: false, password: false, code: false, parts };
+    const found = { ok: true as const, username: false, password: false, code: false, parts,
+      targets: formTargets.map((x) => `${x.part}@${x.index}`) };
     if (!write) {
       return found;
     }

@@ -152,7 +152,12 @@ const POPUP_STATES: readonly [string, View][] = [
     lookalike: null, itemsTruncated: true,
     cards: [{ instance: A, ref: 'c1', kind: 'card', title: 'Visa private', brand: 'Visa', last4: '1111', reprompt: false },
       { instance: A, ref: 'c2', kind: 'card', title: '', brand: '', last4: '', reprompt: true }],
-    identities: [{ instance: A, ref: 'i1', kind: 'identity', title: 'Home', brand: '', last4: '', reprompt: false }] }] })],
+    identities: [{ instance: A, ref: 'i1', kind: 'identity', title: 'Home', brand: '', last4: '', reprompt: false }] }],
+  formParts: { card: ['cc-number', 'cc-exp'], identity: ['given-name', 'email', 'postal-code'] } })],
+  ['identities on an http page with a weak lookalike', readyView([], { page: { ...page, scheme: 'http', port: 80,
+    origin: 'http://example.com' }, vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+    lookalike: weak, identities: [{ instance: A, ref: 'i1', kind: 'identity', title: 'Home', brand: '', last4: '',
+      reprompt: false }] }], formParts: { card: [], identity: ['given-name', 'email'] } })],
   ['cards and identities with logins, two vaults', readyView([], { vaults: [
     { instance: A, vault: 'Personal', candidates: [candidate()], truncated: false, lookalike: null,
       cards: [{ instance: A, ref: 'c1', kind: 'card', title: 'Visa', brand: 'Visa', last4: '1111', reprompt: false }] },

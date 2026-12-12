@@ -147,7 +147,8 @@ export function parseItems(instance: string, message: Message, kinds: readonly I
   const keys = Object.keys(message);
   const allowed = new Set(['type', 'vault', ...kinds.map((k) => (k === 'card' ? 'cards' : 'identities')),
     ...kinds.map((k) => (k === 'card' ? 'cardsTruncated' : 'identitiesTruncated'))]);
-  if (message.type !== 'items' || text(message.vault, 200) === null || keys.some((k) => !allowed.has(k))) {
+  if (message.type !== 'items' || text(message.vault, 200) === null || keys.some((k) => !allowed.has(k))
+    || ['cardsTruncated', 'identitiesTruncated'].some((k) => message[k] !== undefined && message[k] !== true)) {
     throw new BridgeFailure(PROTOCOL);
   }
   const list = (kind: ItemKind): ItemView[] => {
@@ -177,8 +178,13 @@ export function parseItems(instance: string, message: Message, kinds: readonly I
       return { instance, ref, kind, title, brand, last4, reprompt: i.reprompt };
     });
   };
-  return { cards: list('card'), identities: list('identity'),
-    truncated: message.cardsTruncated === true || message.identitiesTruncated === true };
+  const cards = list('card');
+  const identities = list('identity');
+  const refs = [...cards, ...identities].map((i) => i.ref);
+  if (new Set(refs).size !== refs.length) {
+    throw new BridgeFailure(PROTOCOL); // a ref names one item
+  }
+  return { cards, identities, truncated: message.cardsTruncated === true || message.identitiesTruncated === true };
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });

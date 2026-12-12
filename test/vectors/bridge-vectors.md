@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `a3cd3438f3fb340b6cede015a16dbee3f312056cc6899048ff5010cd5ec3d34a`
+SHA-256: `5e4d1aa19093979c4c636bf4f202597b5487620fc156a2e465b75f80869f1803`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -138,7 +138,11 @@ vault gets two cards and an identity (the generator's `formEntries`): `Visa priv
 `4111 1111 1111 1111`, expiry `2029-03`, security code `123`, PIN `9876`, brand `Visa`), the protected
 `Corporate`, and `Home` with a name, an e-mail address, an address of three lines and a document number.
 `items` for `shop.example` with both kinds lists the cards (`Corporate` first, by title) with `title`,
-`brand`, `last4` and `reprompt`, and the identity with `title` and `reprompt` only: no field value. `values`
+`brand`, `last4` and `reprompt`, and the identity with `title` and `reprompt` only: no field value. Every
+card fill needs the user's click in the app: the first `values` of `Visa private` answers `CONFIRM_IN_APP`;
+a step with `appAction` `allow` comes after the user's *Allow* on the request waiting in the app (shown, then
+2 seconds later). The first `values` of `Home` answers `NO_IDENTITIES` (the pairing may not fill identities
+yet); after *Allow filling identities* it gives its parts. `values`
 of `Visa private` with `cc-number`, `cc-exp-month`, `cc-exp-year` and `cc-csc` answers a secret frame whose
 `what` is `card` and whose value is the list of those parts (each a 4-byte big-endian length and the part's
 name in ASCII, a 4-byte big-endian length and its value in UTF-8): the number's digits, `03`, `2029`, `123`.

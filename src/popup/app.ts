@@ -9,7 +9,8 @@ import { t, type MessageKey } from '../shared/i18n';
 import { displayHost } from '../shared/idn';
 import {
   GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer,
-  type CopyWhat, type GenerateOptions, type HealthFlag, type ItemView,
+  type CopyWhat, type GenerateOptions, type HealthFlag, type ItemView, needsSecondClick, PLAIN_HTTP_PARTS,
+  SENSITIVE_PARTS,
   type LookalikeView,
   type Outcome, type ProposalView, type Request, type Response, type VaultView, type View,
 } from '../shared/messages';
@@ -21,7 +22,8 @@ const RELOAD = new Set(['SESSION_ENDED', 'NO_SESSION', 'LOCKED', 'OTHER_VAULT', 
   'TIMEOUT', 'NO_ACCESS', 'PAIRING_FAILED', 'NO_PENDING_PAIRING', 'RUNNING']);
 
 /** Codes whose message offers *Open Hatchlock*. */
-const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT', 'ITEM_REPROMPT', 'NO_WRITE', 'PICK_BUSY']);
+const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT', 'ITEM_REPROMPT', 'CARD_CONFIRM', 'NO_IDENTITIES', 'NO_WRITE',
+  'PICK_BUSY']);
 
 /** Codes whose message offers *Open settings*: a switch of the options page refused the click. */
 const OPEN_SETTINGS = new Set(['FILL_LOGINS_OFF', 'FILL_CODES_OFF', 'CARDS_OFF', 'IDENTITIES_OFF']);
@@ -105,9 +107,30 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   NO_FORM_FIELDS: 'err_noFormFields',
   FORM_CHOOSE: 'err_formChoose',
   CARD_NOT_SECURE: 'err_cardNotSecure',
+  CARD_CONFIRM: 'err_cardConfirm',
+  NO_IDENTITIES: 'err_noIdentities',
+  CONFIRM_PARTS: 'err_confirmParts',
   ITEM_LOOKALIKE: 'err_itemLookalike',
   ITEM_REPROMPT: 'err_itemReprompt',
 };
+
+/** The words of the parts a payment or address form receives, each once, in this order. */
+const PART_TEXT: Readonly<Record<string, MessageKey>> = {
+  'cc-name': 'part_holder', 'cc-given-name': 'part_holder', 'cc-family-name': 'part_holder',
+  'cc-number': 'part_number', 'cc-exp': 'part_expiry', 'cc-exp-month': 'part_expiry', 'cc-exp-year': 'part_expiry',
+  'cc-csc': 'part_csc', 'cc-type': 'part_brand',
+  name: 'part_name', 'given-name': 'part_name', 'family-name': 'part_name', email: 'part_email', tel: 'part_tel',
+  organization: 'part_organization', 'street-address': 'part_address', 'address-line1': 'part_address',
+  'address-line2': 'part_address', 'address-line3': 'part_address', 'address-level1': 'part_address',
+  'address-level2': 'part_address', 'postal-code': 'part_address', 'country-name': 'part_address',
+  bday: 'part_birthDate', 'bday-day': 'part_birthDate', 'bday-month': 'part_birthDate', 'bday-year': 'part_birthDate',
+};
+
+/** "Name, E-mail, Birth date": the parts in words, each word once. */
+export function partsText(parts: readonly string[]): string {
+  const keys = [...new Set(parts.map((p) => PART_TEXT[p]).filter((k): k is MessageKey => k !== undefined))];
+  return keys.map((k) => t(k)).join(', ');
+}
 
 /** "1 attempt left." or "N attempts left." */
 export function attemptsLeft(count: number): string {
@@ -210,6 +233,8 @@ export class Popup {
   /** A `site` match waiting for the second click on a confirmation naming both hosts: to fill, or to copy. */
   private confirming: { readonly candidate: CandidateView; readonly action: ConfirmAction } | null = null;
   private confirmingDisconnect = false;
+  /** An identity whose fill waits for the second click naming its sensitive parts (or an http page). */
+  private confirmingItem: ItemView | null = null;
   /** The app's proposal of a save or generate, waiting for *Confirm*. */
   private proposal: ProposalView | null = null;
   /** The generate form, open with its username suggestion. */
@@ -795,7 +820,7 @@ export class Popup {
         this.vault(root, vault, page.host, view.vaults.length > 1);
       }
     }
-    this.items(root, view.vaults);
+    this.items(root, view);
     if (view.vaults.length > 0) {
       this.writes(root, view.vaults, page.host);
     }
@@ -803,30 +828,47 @@ export class Popup {
 
   /**
    * The cards and identities for the page's payment or address form (concept 5.7), only the kinds it has fields
-   * for: a title, a card's brand and last four digits, and whether it is protected. *Fill* is guarded like every
-   * fill; nothing of the entry's fields is in the popup.
+   * for: a title, a card's brand and last four digits, and whether it is protected, and the parts the form will
+   * receive. *Fill* is guarded like every fill; an identity's birth date, address and phone, and every fill on an
+   * http page, need a second click naming them. Nothing of the entry's fields is in the popup.
    */
-  private items(root: HTMLElement, vaults: readonly VaultView[]): void {
+  private items(root: HTMLElement, view: Extract<View, { kind: 'ready' }>): void {
+    const vaults = view.vaults;
+    const page = view.page;
+    if (page === null) {
+      return;
+    }
     const named = vaults.filter((v) => (v.cards?.length ?? 0) + (v.identities?.length ?? 0) > 0).length > 1;
+    const weak = lookalikesOf(vaults).filter((l) => l.kind === 'weak');
     for (const [kind, heading] of [['card', 'items_cards'], ['identity', 'items_identities']] as const) {
       const lists = vaults.map((v) => ({ vault: v, items: (kind === 'card' ? v.cards : v.identities) ?? [] }))
         .filter((x) => x.items.length > 0);
       if (lists.length === 0) {
         continue;
       }
+      const parts = view.formParts?.[kind] ?? [];
       const section = el('section', undefined, 'items');
       const id = `items-${kind}`;
       section.setAttribute('aria-labelledby', id);
       const h = el('h2', t(heading), 'subheading');
       h.id = id;
       section.append(h);
+      const receives = el('p', t('items_receives', { parts: partsText(parts) }), 'muted');
+      receives.id = `${id}-parts`;
+      section.append(receives);
+      for (const l of weak) {
+        section.append(el('p', t('lookalike_weak', { site: displayHost(l.host) }), 'notice lookalike-weak'));
+      }
+      if (kind === 'identity' && page.scheme === 'http') {
+        section.append(el('p', t('items_notSecure'), 'warning'));
+      }
       for (const { vault, items } of lists) {
         if (named) {
           section.append(el('h3', vault.vault, 'subheading'));
         }
         const ul = el('ul');
         for (const item of items) {
-          ul.append(this.itemEntry(item));
+          ul.append(this.itemEntry(item, parts, page.scheme, receives.id));
         }
         section.append(ul);
         if (vault.itemsTruncated === true) {
@@ -837,14 +879,15 @@ export class Popup {
     }
   }
 
-  private itemEntry(item: ItemView): HTMLLIElement {
+  private itemEntry(item: ItemView, parts: readonly string[], scheme: 'http' | 'https', partsId: string):
+    HTMLLIElement {
     const li = el('li');
     li.dataset.key = `${item.instance}:${item.ref}`;
     const id = `entry-${++this.entryIds}`;
     const title = el('span', item.title === '' ? t('entry_noTitle') : item.title, 'entry-title');
     title.id = `${id}-title`;
     li.append(title);
-    let describedBy = title.id;
+    let describedBy = `${title.id} ${partsId}`;
     if (item.kind === 'card' && (item.brand !== '' || item.last4 !== '')) {
       const detail = [item.brand, item.last4 === '' ? '' : t('item_cardEnding', { last4: item.last4 })]
         .filter((x) => x !== '').join(' ');
@@ -854,13 +897,42 @@ export class Popup {
       describedBy += ` ${card.id}`;
     }
     if (item.reprompt) {
-      const badge = el('span', t('entry_protected'), 'badge');
-      badge.title = t('items_protectedHint');
-      li.append(badge);
+      li.append(el('span', t('entry_protected'), 'badge'));
+    }
+    if (this.confirmingItem === item) {
+      const box = el('div', undefined, 'confirm');
+      const asked = scheme === 'http' ? parts.filter((p) => !PLAIN_HTTP_PARTS.has(p))
+        : parts.filter((p) => SENSITIVE_PARTS.has(p));
+      const question = el('p', asked.length === 0 ? t('confirm_itemHttp')
+        : t('confirm_itemParts', { parts: partsText(asked) }));
+      question.id = `${id}-confirm`;
+      box.append(question);
+      if (scheme === 'http') {
+        box.append(el('p', t('items_notSecure'), 'warning'));
+      }
+      box.append(
+        this.guardedButton(t('action_fill'), () => {
+          this.confirmingItem = null;
+          void this.run({ type: 'fill-item', instance: item.instance, ref: item.ref, confirmed: true });
+        }, 'primary', 'confirm-fill-item', question.id),
+        button(t('common_cancel'), () => {
+          this.confirmingItem = null;
+          this.pendingFocus = `${li.dataset.key ?? ''}|fill-item`;
+          this.render();
+        }, 'secondary', 'confirm-cancel'));
+      li.append(box);
+      return li;
     }
     const actions = el('div', undefined, 'actions');
-    actions.append(this.guardedButton(t('action_fill'), () => void this.run({ type: 'fill-item',
-      instance: item.instance, ref: item.ref }), 'primary', 'fill-item', describedBy));
+    actions.append(this.guardedButton(t('action_fill'), () => {
+      if (item.kind === 'identity' && needsSecondClick(parts, scheme)) {
+        this.confirmingItem = item;
+        this.pendingFocus = `${li.dataset.key ?? ''}|confirm-fill-item`;
+        this.render();
+        return;
+      }
+      void this.run({ type: 'fill-item', instance: item.instance, ref: item.ref, confirmed: false });
+    }, 'primary', 'fill-item', describedBy));
     li.append(actions);
     return li;
   }

@@ -791,12 +791,73 @@
     }
   },
   "items_truncated": {
-    "message": "Es werden nur die ersten 10 jeder Art angezeigt."
-  },
-  "items_protectedHint": {
-    "message": "Geschützt: Hatchlock fragt zuerst in der App nach Ihrem Master-Passwort."
+    "message": "Es werden nur die ersten 10 jeder Art angezeigt (Favoriten zuerst); die übrigen können nicht aus dem Browser ausgefüllt werden. Machen Sie einen Eintrag in Hatchlock zum Favoriten, damit er hier erscheint."
   },
   "err_itemReprompt": {
     "message": "Dieser Eintrag ist geschützt: Bestätigen Sie ihn mit Ihrem Master-Passwort in der Hatchlock-App und klicken Sie dann erneut."
+  },
+  "err_cardConfirm": {
+    "message": "Hatchlock bittet Sie, diese Karte in der App zu erlauben; dort stehen die Karte und diese Seite. Erlauben Sie es dort und klicken Sie dann erneut auf Ausfüllen."
+  },
+  "err_noIdentities": {
+    "message": "Erlauben Sie diesem Browser in der Hatchlock-App, Identitäten auszufüllen, und klicken Sie dann erneut."
+  },
+  "err_confirmParts": {
+    "message": "Bestätigen Sie, welche Angaben dieses Formular erhält, und klicken Sie dann erneut auf Ausfüllen."
+  },
+  "items_receives": {
+    "message": "Dieses Formular erhält: $PARTS$.",
+    "placeholders": {
+      "parts": {
+        "content": "$1"
+      }
+    }
+  },
+  "items_notSecure": {
+    "message": "Diese Seite ist nicht sicher (http): Was hier ausgefüllt wird, kann im Netzwerk mitgelesen werden."
+  },
+  "confirm_itemParts": {
+    "message": "Auch Ihre Angaben zu $PARTS$ in diese Seite ausfüllen?",
+    "placeholders": {
+      "parts": {
+        "content": "$1"
+      }
+    }
+  },
+  "confirm_itemHttp": {
+    "message": "Diese Identität in eine nicht sichere Seite ausfüllen?"
+  },
+  "part_holder": {
+    "message": "Karteninhaber"
+  },
+  "part_number": {
+    "message": "Kartennummer"
+  },
+  "part_expiry": {
+    "message": "Ablaufdatum"
+  },
+  "part_csc": {
+    "message": "Prüfnummer"
+  },
+  "part_brand": {
+    "message": "Kartenart"
+  },
+  "part_name": {
+    "message": "Name"
+  },
+  "part_email": {
+    "message": "E-Mail"
+  },
+  "part_tel": {
+    "message": "Telefon"
+  },
+  "part_organization": {
+    "message": "Firma"
+  },
+  "part_address": {
+    "message": "Adresse"
+  },
+  "part_birthDate": {
+    "message": "Geburtsdatum"
   }
 }

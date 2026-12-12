@@ -88,6 +88,9 @@ describe('items', () => {
       { type: 'items', vault: 'Work', identities: [{ ref: 'r2', title: 'Home', reprompt: false, brand: 'X' }] },
       { ...ok, cards: Array.from({ length: 11 }, (_, i) => ({ ref: `r${i}`, title: 'x', reprompt: false })) },
       { ...ok, candidates: [] },
+      { ...ok, cardsTruncated: 'yes' },
+      { ...ok, cardsTruncated: false },
+      { ...ok, cards: [{ ref: 'r1', title: 'A', reprompt: false }, { ref: 'r1', title: 'B', reprompt: false }] },
       { ...ok, type: 'candidates' },
     ];
     for (const message of bad) {

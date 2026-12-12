@@ -61,8 +61,18 @@ const PAYMENT = `<form id="pay">
   <input id="note" name="comment">
 </form>`;
 
+/** The check pass, then (with `write`) the write pass with the check's targets, as the background does. */
+async function checkThenWrite(origin: string, mode: 'card' | 'identity', write: boolean,
+  values: Record<string, string>, fill: typeof fillPage = fillPage): Promise<FillResult> {
+  const check = await fill(origin, mode, false, '', '', values);
+  if (!write || !check.ok) {
+    return check;
+  }
+  return fill(origin, mode, true, '', '', values, check.targets ?? []);
+}
+
 async function card(write: boolean, values: Record<string, string> = CARD_VALUES): Promise<FillResult> {
-  return fillPage(ORIGIN, 'card', write, '', '', values);
+  return checkThenWrite(ORIGIN, 'card', write, values);
 }
 
 describe('forms: what the page has', () => {
@@ -71,7 +81,8 @@ describe('forms: what the page has', () => {
       <input id="zip" autocomplete="postal-code"></form>`;
     layoutFields();
     expect(await fillPage(ORIGIN, 'forms', false, '', '')).toEqual({ ok: true, username: false, password: false,
-      code: false, forms: { card: true, identity: true } });
+      code: false, forms: { card: true, identity: true, cardParts: ['cc-name', 'cc-number', 'cc-exp', 'cc-csc'],
+        identityParts: ['given-name', 'postal-code'] } });
     expect(await fillPage(ORIGIN, 'forms', true, '', '')).toEqual({ ok: false, reason: 'NO_FORM' });
     expect(value('name')).toBe('');
   });
@@ -94,7 +105,8 @@ describe('cards', () => {
     document.body.innerHTML = PAYMENT;
     layoutFields();
     expect(await card(false)).toEqual({ ok: true, username: false, password: false, code: false,
-      parts: ['cc-name', 'cc-number', 'cc-exp', 'cc-csc'] });
+      parts: ['cc-name', 'cc-number', 'cc-exp', 'cc-csc'],
+      targets: ['cc-name@0', 'cc-number@1', 'cc-exp@2', 'cc-csc@3'] });
     const log: string[] = [];
     for (const id of ['name', 'number', 'exp', 'csc']) {
       document.getElementById(id)!.addEventListener('input', () => log.push(id));
@@ -200,7 +212,7 @@ describe('cards', () => {
   it('refuses another origin', async () => {
     document.body.innerHTML = PAYMENT;
     layoutFields();
-    expect(await fillPage('https://other.example', 'card', true, '', '', CARD_VALUES))
+    expect(await fillPage('https://other.example', 'card', true, '', '', CARD_VALUES, ['cc-number@1']))
       .toEqual({ ok: false, reason: 'PAGE_CHANGED' });
     expect(value('number')).toBe('');
   });
@@ -209,6 +221,7 @@ describe('cards', () => {
     document.body.innerHTML = PAYMENT;
     layoutFields();
     const number = document.getElementById('number')!;
+    const check = await card(false);
     let calls = 0;
     const real = Document.prototype.elementsFromPoint;
     (Document.prototype as { elementsFromPoint: unknown }).elementsFromPoint = function (this: Document, x: number,
@@ -219,8 +232,45 @@ describe('cards', () => {
       const hit = real.call(this, x, y);
       return calls > 4 * 9 && hit[0] === number ? [document.body, ...hit] : hit;
     };
-    expect(await card(true)).toEqual({ ok: false, reason: 'FORM_HIDDEN' });
+    expect(await fillPage(ORIGIN, 'card', true, '', '', CARD_VALUES, check.ok ? check.targets : []))
+      .toEqual({ ok: false, reason: 'FORM_HIDDEN' });
     expect([value('name'), value('number'), value('csc')]).toEqual(['', '', '']);
+  });
+
+  it('writes only into exactly the targets of the check pass (concept 7.3)', async () => {
+    document.body.innerHTML = PAYMENT;
+    layoutFields();
+    const check = await card(false);
+    expect(await fillPage(ORIGIN, 'card', true, '', '', CARD_VALUES)).toEqual({ ok: false, reason: 'PAGE_CHANGED' });
+    // the page adds a field between the passes: the targets differ, nothing is written
+    const extra = document.createElement('input');
+    extra.setAttribute('autocomplete', 'cc-csc');
+    document.getElementById('pay')!.append(extra);
+    layout(extra, 10, 400);
+    expect(await fillPage(ORIGIN, 'card', true, '', '', CARD_VALUES, check.ok ? check.targets : []))
+      .toEqual({ ok: false, reason: 'PAGE_CHANGED' });
+    expect([value('name'), value('number'), value('csc')]).toEqual(['', '', '']);
+  });
+
+  it('does not take tiny, low or invisible-text fields (disguised ones)', async () => {
+    document.body.innerHTML = `<form><input id="number" autocomplete="cc-number">
+      <input id="csc" autocomplete="cc-csc"><input id="name" autocomplete="cc-name" style="color: transparent">
+      <input id="exp" autocomplete="cc-exp" style="color: rgb(255, 255, 255); background-color: rgb(255, 255, 255)">
+    </form>`;
+    layout(document.getElementById('number')!, 10, 10, 200, 40);
+    layout(document.getElementById('csc')!, 10, 60, 200, 12); // too low, and less than half the tallest
+    layout(document.getElementById('name')!, 10, 110, 200, 40);
+    layout(document.getElementById('exp')!, 10, 160, 200, 40);
+    expect(await card(false)).toMatchObject({ parts: ['cc-number'] });
+    layout(document.getElementById('csc')!, 10, 60, 200, 18); // 16 high, but less than half of 40
+    expect(await card(false)).toMatchObject({ parts: ['cc-number'] });
+  });
+
+  it('looks at nothing on a page with more fields than it searches', async () => {
+    document.body.innerHTML = `<form>${'<input autocomplete="cc-number">'.repeat(301)}</form>`;
+    layoutFields();
+    expect(await fillPage(ORIGIN, 'forms', false, '', '')).toMatchObject({ forms: { card: false, identity: false } });
+    expect(await card(false)).toEqual({ ok: false, reason: 'NO_FORM_FIELDS' });
   });
 
   it('writes only the parts given (an entry without a code leaves the code field alone)', async () => {
@@ -238,7 +288,7 @@ describe('identities', () => {
     'bday-month': '07' };
 
   async function identity(write: boolean): Promise<FillResult> {
-    return fillPage(ORIGIN, 'identity', write, '', '', IDENTITY);
+    return checkThenWrite(ORIGIN, 'identity', write, IDENTITY);
   }
 
   it('fills fields by their tokens, splits as the page asks, never a password field', async () => {
@@ -295,7 +345,7 @@ describe('identities', () => {
     document.body.innerHTML = `<form><input id="name" autocomplete="cc-name"><input id="given" autocomplete="given-name">
       <input id="zip" autocomplete="postal-code"></form>`;
     layoutFields();
-    await fillPage(ORIGIN, 'card', true, '', '', { ...CARD_VALUES, 'given-name': 'X', 'postal-code': '1' });
+    await card(true, { ...CARD_VALUES, 'given-name': 'X', 'postal-code': '1' });
     expect([value('name'), value('given'), value('zip')]).toEqual(['Ann Example', '', '']);
   });
 
@@ -303,7 +353,7 @@ describe('identities', () => {
     document.body.innerHTML = PAYMENT;
     layoutFields();
     const copy = new Function(`return (${fillPage.toString()})`)() as typeof fillPage;
-    expect(await copy(ORIGIN, 'card', true, '', '', CARD_VALUES)).toMatchObject({ ok: true });
+    expect(await checkThenWrite(ORIGIN, 'card', true, CARD_VALUES, copy)).toMatchObject({ ok: true });
     expect(value('number')).toBe('4111111111111111');
   });
 });

@@ -26,7 +26,7 @@ class FakeInjector implements Injector {
   result: FillResult = { ok: true, username: true, password: true, code: false };
   calls: FillCall[] = [];
   /** What the page's `forms` check finds (it writes nothing; counted in `looks`, not in `calls`). */
-  forms = { card: false, identity: false };
+  forms = { card: false, identity: false, cardParts: [], identityParts: [] };
   looks = 0;
 
   async probe(tabId: number) {

@@ -383,6 +383,9 @@ class AppConnection {
         if (ref === undefined || ref.origin !== origin) return this.seal(json(err('NOT_FOUND')));
         if (ref.item.kind === 'card' && request.scheme !== 'https') return this.seal(json(err('NOT_SECURE')));
         if (ref.item.reprompt === true) return this.seal(json(err('REPROMPT')));
+        // as the app: every card fill needs the user's click in the app; identities the pairing's scope
+        if (ref.item.kind === 'card' && !this.app.cardAllowed) return this.seal(json(err('CONFIRM_IN_APP')));
+        if (ref.item.kind === 'identity' && !this.app.identitiesAllowed) return this.seal(json(err('NO_IDENTITIES')));
         if (this.instance.secretError !== undefined) return this.seal(json(err(this.instance.secretError)));
         const parts = (request.parts as string[]).filter((p) => Object.hasOwn(ref.item.values, p));
         if (parts.length === 0) return this.seal(json(err('NO_VALUE')));
@@ -610,6 +613,9 @@ export class FakeHatchlock {
   readonly copied: string[] = [];
   /** The parts of every `values` request, as asked. */
   readonly valuesAsked: string[][] = [];
+  /** Whether the user allowed the next card fill in the app, and whether the pairing may fill identities. */
+  cardAllowed = true;
+  identitiesAllowed = true;
   /** A part the app adds to a `values` answer that was not asked for (a misbehaving app). */
   extraPart: string | null = null;
   /** Writes (concept 9): whether the pairing may save, the proposals waiting, what was received and generated. */
