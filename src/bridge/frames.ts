@@ -58,3 +58,18 @@ export function secretFrame(what: string, value: Uint8Array): Uint8Array<ArrayBu
   out.set(value, 9 + what.length);
   return out;
 }
+
+/**
+ * A request frame (API.md "Saving and generating"): 0x00, a 4-byte big-endian length and the JSON head (UTF-8), a
+ * 4-byte big-endian length and the value (UTF-8). Only `save` is sent as a frame; the caller wipes the result.
+ */
+export function requestFrame(head: Uint8Array, value: Uint8Array): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(1 + 4 + head.length + 4 + value.length);
+  const view = new DataView(out.buffer);
+  out[0] = SECRET_FRAME;
+  view.setUint32(1, head.length);
+  out.set(head, 5);
+  view.setUint32(5 + head.length, value.length);
+  out.set(value, 9 + head.length);
+  return out;
+}

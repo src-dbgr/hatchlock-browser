@@ -409,4 +409,103 @@ describe('the action guard (click timing)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(openSettings).toHaveBeenCalled();
   });
+
+  it('Save, Generate and Confirm wait 600 ms like Fill', async () => {
+    await openGuarded(readyView([]));
+    answer = (request) => request.type === 'save' ? { outcome: { kind: 'proposal', proposal: {
+      instance: A, token: 'T'.repeat(22), kind: 'save', action: 'create', title: 'example.com', username: 'ann',
+      host: 'example.com', lookalike: null } } } : {};
+    for (const name of ['Save this login', 'Generate a password for this site']) {
+      const b = screen.getByRole<HTMLButtonElement>('button', { name });
+      expect(waiting(b), name).toBe(true);
+      fireEvent.click(b);
+    }
+    expect(fills()).toEqual([]);
+    advance(600);
+    fireEvent.click(screen.getByRole('button', { name: 'Save this login' }));
+    const confirm = await screen.findByRole<HTMLButtonElement>('button', { name: 'Confirm' });
+    expect(waiting(confirm)).toBe(true);
+    fireEvent.click(confirm);
+    expect(fills()).toEqual([{ type: 'save', instance: A }]);
+    advance(600);
+    fireEvent.click(confirm);
+    expect(fills()).toEqual([{ type: 'save', instance: A },
+      { type: 'write-confirm', instance: A, token: 'T'.repeat(22) }]);
+  });
+});
+
+describe('save and generate', () => {
+  const proposal = (over: Record<string, unknown> = {}) => ({ instance: A, token: 'T'.repeat(22), kind: 'save',
+    action: 'create', title: 'example.com', username: 'ann', host: 'example.com', lookalike: null, ...over });
+
+  it('shows the proposal with the target, confirms it, and says what was saved', async () => {
+    answer = (request) => request.type === 'save' ? { outcome: { kind: 'proposal',
+      proposal: proposal({ action: 'update', title: 'Example <b>' }) as never } }
+      : request.type === 'write-confirm' ? { outcome: { kind: 'done', what: 'updated' } } : {};
+    await open(readyView([candidate()]));
+    fireEvent.click(screen.getByRole('button', { name: 'Save this login' }));
+    await screen.findByText('Save the new password into “Example <b>” (ann) on example.com?');
+    expect(document.querySelector('b')).toBeNull();
+    expect(screen.getByText(/stays in Hatchlock as previous password/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    await screen.findByText('The new password is saved in Hatchlock. The old one is kept as previous password.');
+    expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
+  });
+
+  it('cancels a proposal', async () => {
+    answer = (request) => request.type === 'save' ? { outcome: { kind: 'proposal', proposal: proposal() as never } }
+      : request.type === 'write-cancel' ? { outcome: { kind: 'done', what: 'cancelled' } } : {};
+    await open(readyView([]));
+    fireEvent.click(screen.getByRole('button', { name: 'Save this login' }));
+    await screen.findByText('Save a new login “example.com” for ann on example.com?');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull());
+    expect(requests.at(-1)).toEqual({ type: 'write-cancel', instance: A, token: 'T'.repeat(22) });
+  });
+
+  it('opens the generate form with the suggested username and the app defaults, and sends the options', async () => {
+    answer = (request) => request.type === 'generate-prepare' ? { outcome: { kind: 'generate-form', username: 'ann@x.example' } }
+      : request.type === 'generate' ? { outcome: { kind: 'proposal', proposal: proposal({ kind: 'generate' }) as never } } : {};
+    await open(readyView([]));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate a password for this site' }));
+    const user = await screen.findByLabelText<HTMLInputElement>('Username');
+    expect(user.value).toBe('ann@x.example');
+    expect(screen.getByLabelText<HTMLInputElement>('Length').value).toBe('32');
+    expect(screen.getByLabelText<HTMLInputElement>('Number of words').value).toBe('6');
+    for (const name of ['Lower case', 'Upper case', 'Digits', 'Symbols']) {
+      expect(screen.getByLabelText<HTMLInputElement>(name).checked, name).toBe(true);
+    }
+    fireEvent.input(user, { target: { value: 'carl' } });
+    fireEvent.click(screen.getByLabelText('Symbols'));
+    fireEvent.change(screen.getByLabelText('Length'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await screen.findByText(/Create the login “example.com” for ann on example.com with a new password/);
+    expect(requests.at(-1)).toEqual({ type: 'generate', instance: A, username: 'carl',
+      options: { mode: 'characters', length: 20, classes: 'lud' } });
+  });
+
+  it('sends words, and refuses options the app would refuse', async () => {
+    answer = (request) => request.type === 'generate-prepare' ? { outcome: { kind: 'generate-form', username: '' } } : {};
+    await open(readyView([]));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate a password for this site' }));
+    await screen.findByLabelText('Username');
+    fireEvent.change(screen.getByLabelText('Length'), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await screen.findByText('Choose 8 to 128 characters with at least one kind, or 5 to 10 words.');
+    expect(requests.filter((r) => r.type === 'generate')).toEqual([]);
+    fireEvent.click(screen.getByLabelText('Words (passphrase)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    expect(requests.at(-1)).toEqual({ type: 'generate', instance: A, username: '', options: { mode: 'words', words: 6 } });
+  });
+
+  it('explains refusals: no write scope (with Open Hatchlock), a lookalike naming the site, a saved login not filled', () => {
+    expect(messageOf('NO_WRITE')).toContain('Allow it in the Hatchlock app');
+    expect(messageOf('LOOKALIKE', undefined, 'github.com')).toBe('This page imitates github.com. Nothing was saved.');
+    expect(messageOf('GENERATED_NOT_FILLED')).toContain('saved in Hatchlock');
+  });
+
+  it('offers no save or generate where the page has no vault to save to', async () => {
+    await open(readyView([], { vaults: [] }));
+    expect(screen.queryByRole('button', { name: 'Save this login' })).toBeNull();
+  });
 });

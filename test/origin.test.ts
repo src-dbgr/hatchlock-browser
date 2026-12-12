@@ -63,5 +63,20 @@ describe('popup requests', () => {
     expect(parseRequest({ type: 'secret' })).toBeNull();
     expect(parseRequest('view')).toBeNull();
     expect(parseRequest(null)).toBeNull();
+    expect(parseRequest({ type: 'save', instance: 'a' })).toEqual({ type: 'save', instance: 'a' });
+    expect(parseRequest({ type: 'generate', instance: 'a', username: 'u',
+      options: { mode: 'characters', length: 20, classes: 'lud' } })).not.toBeNull();
+    expect(parseRequest({ type: 'generate', instance: 'a', username: 'u',
+      options: { mode: 'characters', length: 7, classes: 'l' } })).toBeNull();
+    expect(parseRequest({ type: 'generate', instance: 'a', username: 'u',
+      options: { mode: 'characters', length: 20, classes: 'll' } })).toBeNull();
+    expect(parseRequest({ type: 'generate', instance: 'a', username: 'u', options: { mode: 'words', words: 11 } }))
+      .toBeNull();
+    expect(parseRequest({ type: 'generate', instance: 'a', username: 'x'.repeat(257),
+      options: { mode: 'words', words: 6 } })).toBeNull();
+    expect(parseRequest({ type: 'write-confirm', instance: 'a', token: 'T'.repeat(22) })).not.toBeNull();
+    expect(parseRequest({ type: 'write-confirm', instance: 'a', token: 'bad token' })).toBeNull();
+    // the popup never sends a password: there is no field for one
+    expect(parseRequest({ type: 'save', instance: 'a', password: 'x' })).toEqual({ type: 'save', instance: 'a' });
   });
 });

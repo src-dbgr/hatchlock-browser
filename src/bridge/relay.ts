@@ -23,7 +23,8 @@ export type Message = Record<string, unknown>;
 
 /** A failure of the relay or of the port; `code` is a protocol error code or one of the local codes below. */
 export class BridgeFailure extends Error {
-  constructor(readonly code: string, readonly attemptsLeft?: number) {
+  /** `site`: the saved domain a page imitates, for LOOKALIKE (a write refused on a strong lookalike). */
+  constructor(readonly code: string, readonly attemptsLeft?: number, readonly site?: string) {
     super(code);
     this.name = 'BridgeFailure';
   }
@@ -377,6 +378,9 @@ export function throwIfError(message: Message): void {
   const code = errorCode(message);
   if (code !== null) {
     const left = message.attemptsLeft;
-    throw new BridgeFailure(code, typeof left === 'number' ? left : undefined);
+    const host = message.host;
+    const site = code === 'LOOKALIKE' && typeof host === 'string' && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host)
+      && host.length <= 253 ? host : undefined;
+    throw new BridgeFailure(code, typeof left === 'number' ? left : undefined, site);
   }
 }

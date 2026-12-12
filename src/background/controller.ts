@@ -7,7 +7,10 @@
 import type { Bridge, Connection } from '../bridge/bridge';
 import { BridgeFailure, HOST_EXITED, NO_HOST, PROTOCOL } from '../bridge/relay';
 import type { FillMode, FillResult } from '../page/inject';
-import type { CandidateView, Outcome, PageInfo, PageProblem, Request, Response, VaultView, View } from '../shared/messages';
+import {
+  MAX_USERNAME, type CandidateView, type GenerateOptions, type Outcome, type PageInfo, type PageProblem,
+  type ProposalView, type Request, type Response, type VaultView, type View,
+} from '../shared/messages';
 import { pageOf, type BrowserName } from '../shared/origin';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 
@@ -46,6 +49,19 @@ interface Current {
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
+const encoder = new TextEncoder();
+
+/** The login was saved in Hatchlock, but its new password could not be filled into the page. */
+export const GENERATED_NOT_FILLED = 'GENERATED_NOT_FILLED';
+
+/** The proposal the popup shows: only its own token, for this instance and this page, can be confirmed. */
+interface Proposal {
+  readonly instance: string;
+  readonly token: string;
+  readonly kind: 'save' | 'generate';
+  readonly origin: string;
+  readonly username: string;
+}
 
 function codeOf(e: unknown): string {
   return e instanceof BridgeFailure ? e.code : PROTOCOL;
@@ -58,6 +74,7 @@ function key(instance: string, ref: string): string {
 export class Controller {
   private current: Current | null = null;
   private lastTabId: number | null = null;
+  private proposal: Proposal | null = null;
 
   /**
    * @param settings reads the current settings; called for every fill, so a switch changed on the options page
@@ -110,6 +127,16 @@ export class Controller {
         this.current = null;
         await this.bridge.forget();
         return { outcome: { kind: 'done', what: 'forgotten' } };
+      case 'save':
+        return { outcome: await this.save(request.instance) };
+      case 'generate-prepare':
+        return { outcome: await this.generatePrepare() };
+      case 'generate':
+        return { outcome: await this.generate(request.instance, request.username, request.options) };
+      case 'write-confirm':
+        return { outcome: await this.confirmWrite(request.instance, request.token) };
+      case 'write-cancel':
+        return { outcome: await this.cancelWrite(request.instance, request.token) };
     }
   }
 
@@ -138,6 +165,7 @@ export class Controller {
    */
   async view(tabId: number, retried = false): Promise<View> {
     this.current = null;
+    this.proposal = null;
     let status;
     try {
       status = await this.bridge.status();
@@ -376,6 +404,151 @@ export class Controller {
     } catch (e) {
       return { kind: 'failed', code: codeOf(e) };
     }
+  }
+
+  // ------------------------------------------------------------------ save and generate (concept 9)
+
+  /** The page of the last view, still the active tab's. */
+  private async onPage(): Promise<Current> {
+    const current = this.current;
+    if (current === null) {
+      throw new BridgeFailure('PAGE_CHANGED');
+    }
+    let tab: TabInfo;
+    try {
+      tab = await this.tabs.get(current.tabId);
+    } catch {
+      throw new BridgeFailure('PAGE_CHANGED');
+    }
+    if (!tab.active || pageOf(tab.url)?.origin !== current.page.origin) {
+      throw new BridgeFailure('PAGE_CHANGED');
+    }
+    return current;
+  }
+
+  private sessionOf(instance: string) {
+    const session = this.bridge.session(instance);
+    if (session === null) {
+      throw new BridgeFailure('SESSION_ENDED');
+    }
+    return session;
+  }
+
+  private remember(proposal: ProposalView, current: Current): Outcome {
+    this.proposal = { instance: proposal.instance, token: proposal.token, kind: proposal.kind,
+      origin: current.page.origin, username: proposal.username };
+    return { kind: 'proposal', proposal };
+  }
+
+  /**
+   * *Save this login*: reads the username and the password of the visible form at this click (7.3 checks), sends
+   * them to the app and returns its proposal. The password is passed on as bytes and wiped; nothing is stored.
+   */
+  private async save(instance: string): Promise<Outcome> {
+    try {
+      const current = await this.onPage();
+      const session = this.sessionOf(instance);
+      const read = await this.check(current, 'save');
+      let password = read.values?.password ?? '';
+      const username = read.values?.username ?? '';
+      if (password === '') {
+        throw new BridgeFailure('EMPTY_PASSWORD');
+      }
+      if (username.length > MAX_USERNAME) {
+        password = '';
+        throw new BridgeFailure('INVALID_VALUE');
+      }
+      const bytes = encoder.encode(password);
+      password = ''; // a string cannot be wiped; drop the only reference
+      return this.remember(await this.bridge.save(session, current.page, username.trim(), bytes), current);
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e), ...(e instanceof BridgeFailure && e.site !== undefined
+        ? { site: e.site } : {}) };
+    }
+  }
+
+  /** *Generate a password for this site*: the page must have a new-password field; suggests its username. */
+  private async generatePrepare(): Promise<Outcome> {
+    try {
+      const current = await this.onPage();
+      const found = await this.check(current, 'new');
+      return { kind: 'generate-form', username: (found.suggestion ?? '').trim().slice(0, MAX_USERNAME) };
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e) };
+    }
+  }
+
+  private async generate(instance: string, username: string, options: GenerateOptions): Promise<Outcome> {
+    try {
+      const current = await this.onPage();
+      const session = this.sessionOf(instance);
+      await this.check(current, 'new');
+      return this.remember(await this.bridge.generate(session, current.page, username.trim(), options), current);
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e), ...(e instanceof BridgeFailure && e.site !== undefined
+        ? { site: e.site } : {}) };
+    }
+  }
+
+  /**
+   * *Confirm*: only the proposal this popup was shown, on the same page. A save answers what the app did; a
+   * generate checks the form again, lets the app write the login, and only then fills its new password into the
+   * new-password field and its confirmation (and the username), then drops it.
+   */
+  private async confirmWrite(instance: string, token: string): Promise<Outcome> {
+    const proposal = this.proposal;
+    try {
+      if (proposal === null || proposal.instance !== instance || proposal.token !== token) {
+        throw new BridgeFailure('NOT_FOUND');
+      }
+      const current = await this.onPage();
+      if (current.page.origin !== proposal.origin) {
+        throw new BridgeFailure('PAGE_CHANGED');
+      }
+      const session = this.sessionOf(instance);
+      if (proposal.kind === 'save') {
+        const what = await this.bridge.confirmSave(session, current.page, token);
+        this.proposal = null;
+        return { kind: 'done', what };
+      }
+      await this.check(current, 'new');
+      const answer = await this.bridge.confirmGenerate(session, current.page, token);
+      this.proposal = null;
+      let password = '';
+      try {
+        try {
+          password = decoder.decode(answer.secret.value);
+        } finally {
+          answer.wipe();
+        }
+        try {
+          await this.write(current, 'new', proposal.username, password);
+        } catch {
+          throw new BridgeFailure(GENERATED_NOT_FILLED); // the login exists in Hatchlock all the same
+        }
+      } finally {
+        password = '';
+      }
+      return { kind: 'done', what: 'filled' };
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e) };
+    }
+  }
+
+  private async cancelWrite(instance: string, token: string): Promise<Outcome> {
+    const proposal = this.proposal;
+    this.proposal = null;
+    if (proposal !== null && proposal.instance === instance && proposal.token === token) {
+      const session = this.bridge.session(instance);
+      try {
+        if (session !== null) {
+          await this.bridge.cancelWrite(session, token);
+        }
+      } catch {
+        // the proposal ends with the session or expires in the app anyway
+      }
+    }
+    return { kind: 'done', what: 'cancelled' };
   }
 
   /** Copy the code: the app puts it on the system clipboard; the extension never touches the clipboard. */

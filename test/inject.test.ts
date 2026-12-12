@@ -434,3 +434,95 @@ describe('one-time codes', () => {
     expect(byId('code').value).toBe('');
   });
 });
+
+describe('save: reading the form at the click (concept 9)', () => {
+  it('reads the username and the password the user typed, and writes nothing', async () => {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    byId('user').value = 'ann@example.com';
+    byId('pass').value = 'typed-1';
+    const log = events('user', 'pass');
+    const result = await fillPage(ORIGIN, 'save', false, '', '');
+    expect(result).toMatchObject({ ok: true, values: { username: 'ann@example.com', password: 'typed-1' } });
+    expect(log).toEqual([]);
+    expect(await fillPage(ORIGIN, 'save', true, 'x', 'y')).toEqual({ ok: false, reason: 'NO_FORM' });
+    expect(byId('pass').value).toBe('typed-1');
+  });
+
+  it('takes the new password of a sign-up form, and refuses a confirmation that differs', async () => {
+    document.body.innerHTML = `<form><input id="user" type="text" name="username">
+      <input id="p1" type="password" autocomplete="new-password"><input id="p2" type="password" autocomplete="new-password"></form>`;
+    layoutInputs();
+    byId('user').value = 'ann';
+    byId('p1').value = 'fresh-1';
+    byId('p2').value = 'fresh-2';
+    expect(await fillPage(ORIGIN, 'save', false, '', '')).toEqual({ ok: false, reason: 'PASSWORD_MISMATCH' });
+    byId('p2').value = 'fresh-1';
+    expect(await fillPage(ORIGIN, 'save', false, '', '')).toMatchObject({ values: { username: 'ann', password: 'fresh-1' } });
+  });
+
+  it('takes the new one of a change-password form (current, new, confirmation)', async () => {
+    document.body.innerHTML = `<form><input id="c" type="password"><input id="n" type="password"><input id="r" type="password"></form>`;
+    layoutInputs();
+    byId('c').value = 'old';
+    byId('n').value = 'new-1';
+    byId('r').value = 'new-1';
+    expect(await fillPage(ORIGIN, 'save', false, '', '')).toMatchObject({ values: { username: '', password: 'new-1' } });
+  });
+
+  it('refuses an empty password and a hidden form', async () => {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    expect(await fillPage(ORIGIN, 'save', false, '', '')).toEqual({ ok: false, reason: 'EMPTY_PASSWORD' });
+    byId('pass').value = 'typed';
+    byId('login').style.opacity = '0';
+    expect((await fillPage(ORIGIN, 'save', false, '', '')).ok).toBe(false);
+  });
+
+  it('refuses another origin', async () => {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    byId('pass').value = 'typed';
+    expect(await fillPage('https://other.example', 'save', false, '', '')).toEqual({ ok: false, reason: 'PAGE_CHANGED' });
+  });
+});
+
+describe('new: the new-password fields of a sign-up or change form', () => {
+  const SIGNUP = `<form><input id="email" type="email" name="email">
+    <input id="p1" type="password" autocomplete="new-password"><input id="p2" type="password" autocomplete="new-password"></form>`;
+
+  it('suggests the visible email, then fills the password and its confirmation with the same value', async () => {
+    document.body.innerHTML = SIGNUP;
+    layoutInputs();
+    byId('email').value = 'ann@example.com';
+    expect(await fillPage(ORIGIN, 'new', false, '', '')).toMatchObject({ ok: true, suggestion: 'ann@example.com' });
+    const log = events('p1', 'p2');
+    expect((await fillPage(ORIGIN, 'new', true, '', 'generated-1')).ok).toBe(true);
+    expect(byId('p1').value).toBe('generated-1');
+    expect(byId('p2').value).toBe('generated-1');
+    expect(log).toEqual(['p1:input:generated-1', 'p1:change', 'p2:input:generated-1', 'p2:change']);
+  });
+
+  it('finds a password and its confirmation without autocomplete, and leaves the current password alone', async () => {
+    document.body.innerHTML = `<form><input id="cur" type="password" autocomplete="current-password">
+      <input id="n" type="password"><input id="r" type="password"></form>`;
+    layoutInputs();
+    byId('cur').value = 'old';
+    expect((await fillPage(ORIGIN, 'new', true, '', 'generated-2')).ok).toBe(true);
+    expect(byId('cur').value).toBe('old');
+    expect([byId('n').value, byId('r').value]).toEqual(['generated-2', 'generated-2']);
+  });
+
+  it('refuses a login form (no new password field) and a hidden one', async () => {
+    document.body.innerHTML = LOGIN;
+    layoutInputs();
+    expect(await fillPage(ORIGIN, 'new', false, '', '')).toEqual({ ok: false, reason: 'NO_NEW_PASSWORD_FIELD' });
+    document.body.innerHTML = SIGNUP;
+    rects.clear();
+    stack = [];
+    layoutInputs();
+    byId('p2').style.visibility = 'hidden';
+    expect((await fillPage(ORIGIN, 'new', true, '', 'x')).ok).toBe(false);
+    expect(byId('p1').value).toBe('');
+  });
+});

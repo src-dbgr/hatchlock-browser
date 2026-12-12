@@ -466,5 +466,174 @@
   },
   "options_noBackground": {
     "message": "Die Erweiterung konnte ihren Hintergrundprozess nicht erreichen. Laden Sie diese Seite neu und versuchen Sie es erneut."
+  },
+  "err_noWrite": {
+    "message": "Dieser Browser darf noch keine Logins speichern. Erlauben Sie es in der Hatchlock-App und klicken Sie dann erneut."
+  },
+  "err_readOnly": {
+    "message": "Dieser Tresor ist schreibgeschützt. Es wurde nichts gespeichert."
+  },
+  "err_notSecure": {
+    "message": "Hatchlock speichert neue Logins nur für https-Seiten."
+  },
+  "err_lookalike": {
+    "message": "Diese Seite ahmt $SITE$ nach. Es wurde nichts gespeichert.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "err_lookalikeNoSite": {
+    "message": "Diese Seite ahmt eine gespeicherte Website nach. Es wurde nichts gespeichert."
+  },
+  "err_ambiguous": {
+    "message": "Mehrere Logins passen zu diesem Benutzernamen. Ändern Sie es in der Hatchlock-App."
+  },
+  "err_generatedEntry": {
+    "message": "Dieses Login hat ein erzeugtes Passwort. Ändern Sie es in der Hatchlock-App."
+  },
+  "err_invalidValue": {
+    "message": "Hatchlock kann diesen Wert der Seite nicht speichern (zu lang oder kein reiner Text)."
+  },
+  "err_invalidOptions": {
+    "message": "Wählen Sie 8 bis 128 Zeichen mit mindestens einer Zeichenart oder 5 bis 10 Wörter."
+  },
+  "err_noNewPasswordField": {
+    "message": "Auf dieser Seite wurde kein Feld für ein neues Passwort gefunden. Klicken Sie hinein und versuchen Sie es erneut."
+  },
+  "err_passwordMismatch": {
+    "message": "Passwort und Bestätigung auf der Seite stimmen nicht überein. Es wurde nichts gespeichert."
+  },
+  "err_emptyPassword": {
+    "message": "Geben Sie das Passwort zuerst ins Formular ein."
+  },
+  "err_generatedNotFilled": {
+    "message": "Das Login ist in Hatchlock gespeichert, aber das Passwort konnte nicht eingefüllt werden. Kopieren Sie es aus der Hatchlock-App."
+  },
+  "notice_created": {
+    "message": "Das Login ist in Hatchlock gespeichert."
+  },
+  "notice_updated": {
+    "message": "Das neue Passwort ist in Hatchlock gespeichert. Das alte bleibt als früheres Passwort erhalten."
+  },
+  "notice_unchanged": {
+    "message": "Dieses Passwort ist bereits in Hatchlock gespeichert."
+  },
+  "write_heading": {
+    "message": "Speichern oder erzeugen"
+  },
+  "write_vault": {
+    "message": "Tresor"
+  },
+  "action_save": {
+    "message": "Dieses Login speichern"
+  },
+  "action_generate": {
+    "message": "Passwort für diese Website erzeugen"
+  },
+  "action_generateSubmit": {
+    "message": "Erzeugen"
+  },
+  "action_confirm": {
+    "message": "Bestätigen"
+  },
+  "proposal_saveCreate": {
+    "message": "Neues Login «$TITLE$» für $USERNAME$ auf $HOST$ speichern?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "title": {
+        "content": "$2"
+      },
+      "username": {
+        "content": "$3"
+      }
+    }
+  },
+  "proposal_saveUpdate": {
+    "message": "Neues Passwort in «$TITLE$» ($USERNAME$) auf $HOST$ speichern?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "title": {
+        "content": "$2"
+      },
+      "username": {
+        "content": "$3"
+      }
+    }
+  },
+  "proposal_generateCreate": {
+    "message": "Login «$TITLE$» für $USERNAME$ auf $HOST$ mit neuem Passwort anlegen und einfüllen?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "title": {
+        "content": "$2"
+      },
+      "username": {
+        "content": "$3"
+      }
+    }
+  },
+  "proposal_generateUpdate": {
+    "message": "«$TITLE$» ($USERNAME$) auf $HOST$ ein neues Passwort geben und einfüllen?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "title": {
+        "content": "$2"
+      },
+      "username": {
+        "content": "$3"
+      }
+    }
+  },
+  "proposal_previousKept": {
+    "message": "Das bisherige Passwort bleibt in Hatchlock als früheres Passwort erhalten."
+  },
+  "proposal_noUsername": {
+    "message": "ohne Benutzernamen"
+  },
+  "generate_username": {
+    "message": "Benutzername"
+  },
+  "generate_kind": {
+    "message": "Passwort"
+  },
+  "generate_characters": {
+    "message": "Zeichen"
+  },
+  "generate_words": {
+    "message": "Zufällige Wörter"
+  },
+  "generate_length": {
+    "message": "Länge"
+  },
+  "generate_classes": {
+    "message": "Zeichenarten"
+  },
+  "generate_lower": {
+    "message": "Kleinbuchstaben"
+  },
+  "generate_upper": {
+    "message": "Grossbuchstaben"
+  },
+  "generate_digits": {
+    "message": "Ziffern"
+  },
+  "generate_symbols": {
+    "message": "Sonderzeichen"
+  },
+  "generate_wordCount": {
+    "message": "Anzahl Wörter"
+  },
+  "generate_defaults": {
+    "message": "Voreingestellt wie in der Hatchlock-App: 32 Zeichen aller Arten oder 6 Wörter."
   }
 }

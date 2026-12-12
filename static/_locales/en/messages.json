@@ -479,5 +479,174 @@
   },
   "options_noBackground": {
     "message": "The extension could not reach its background. Reload this page and try again."
+  },
+  "err_noWrite": {
+    "message": "This browser may not save logins yet. Allow it in the Hatchlock app, then click again."
+  },
+  "err_readOnly": {
+    "message": "This vault is read-only. Nothing was saved."
+  },
+  "err_notSecure": {
+    "message": "Hatchlock saves new logins only for https pages."
+  },
+  "err_lookalike": {
+    "message": "This page imitates $SITE$. Nothing was saved.",
+    "placeholders": {
+      "site": {
+        "content": "$1"
+      }
+    }
+  },
+  "err_lookalikeNoSite": {
+    "message": "This page imitates a saved site. Nothing was saved."
+  },
+  "err_ambiguous": {
+    "message": "Several logins match this username. Change it in the Hatchlock app."
+  },
+  "err_generatedEntry": {
+    "message": "This login has a generated password. Change it in the Hatchlock app."
+  },
+  "err_invalidValue": {
+    "message": "Hatchlock cannot save this value from the page (too long, or not plain text)."
+  },
+  "err_invalidOptions": {
+    "message": "Choose 8 to 128 characters with at least one kind, or 5 to 10 words."
+  },
+  "err_noNewPasswordField": {
+    "message": "No field for a new password was found on this page. Click into it and try again."
+  },
+  "err_passwordMismatch": {
+    "message": "The password and its confirmation on the page differ. Nothing was saved."
+  },
+  "err_emptyPassword": {
+    "message": "Type the password into the form first."
+  },
+  "err_generatedNotFilled": {
+    "message": "The login is saved in Hatchlock, but the password could not be filled. Copy it from the Hatchlock app."
+  },
+  "notice_created": {
+    "message": "The login is saved in Hatchlock."
+  },
+  "notice_updated": {
+    "message": "The new password is saved in Hatchlock. The old one is kept as previous password."
+  },
+  "notice_unchanged": {
+    "message": "This password is already saved in Hatchlock."
+  },
+  "write_heading": {
+    "message": "Save or generate"
+  },
+  "write_vault": {
+    "message": "Vault"
+  },
+  "action_save": {
+    "message": "Save this login"
+  },
+  "action_generate": {
+    "message": "Generate a password for this site"
+  },
+  "action_generateSubmit": {
+    "message": "Generate"
+  },
+  "action_confirm": {
+    "message": "Confirm"
+  },
+  "proposal_saveCreate": {
+    "message": "Save a new login “$TITLE$” for $USERNAME$ on $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "title": {
+        "content": "$2"
+      },
+      "username": {
+        "content": "$3"
+      }
+    }
+  },
+  "proposal_saveUpdate": {
+    "message": "Save the new password into “$TITLE$” ($USERNAME$) on $HOST$?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "title": {
+        "content": "$2"
+      },
+      "username": {
+        "content": "$3"
+      }
+    }
+  },
+  "proposal_generateCreate": {
+    "message": "Create the login “$TITLE$” for $USERNAME$ on $HOST$ with a new password, then fill it in?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "title": {
+        "content": "$2"
+      },
+      "username": {
+        "content": "$3"
+      }
+    }
+  },
+  "proposal_generateUpdate": {
+    "message": "Give “$TITLE$” ($USERNAME$) on $HOST$ a new password, then fill it in?",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      },
+      "title": {
+        "content": "$2"
+      },
+      "username": {
+        "content": "$3"
+      }
+    }
+  },
+  "proposal_previousKept": {
+    "message": "The current password stays in Hatchlock as previous password."
+  },
+  "proposal_noUsername": {
+    "message": "no username"
+  },
+  "generate_username": {
+    "message": "Username"
+  },
+  "generate_kind": {
+    "message": "Password"
+  },
+  "generate_characters": {
+    "message": "Characters"
+  },
+  "generate_words": {
+    "message": "Words (passphrase)"
+  },
+  "generate_length": {
+    "message": "Length"
+  },
+  "generate_classes": {
+    "message": "Characters to use"
+  },
+  "generate_lower": {
+    "message": "Lower case"
+  },
+  "generate_upper": {
+    "message": "Upper case"
+  },
+  "generate_digits": {
+    "message": "Digits"
+  },
+  "generate_symbols": {
+    "message": "Symbols"
+  },
+  "generate_wordCount": {
+    "message": "Number of words"
+  },
+  "generate_defaults": {
+    "message": "Preset to the Hatchlock app's defaults: 32 characters of every kind, or 6 words."
   }
 }

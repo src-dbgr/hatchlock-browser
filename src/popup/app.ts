@@ -6,7 +6,10 @@
 
 import { t, type MessageKey } from '../shared/i18n';
 import { displayHost } from '../shared/idn';
-import type { CandidateView, LookalikeView, Outcome, Request, Response, VaultView, View } from '../shared/messages';
+import {
+  GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type GenerateOptions, type LookalikeView,
+  type Outcome, type ProposalView, type Request, type Response, type VaultView, type View,
+} from '../shared/messages';
 
 export type Send = (request: Request) => Promise<Response>;
 
@@ -15,7 +18,7 @@ const RELOAD = new Set(['SESSION_ENDED', 'NO_SESSION', 'LOCKED', 'OTHER_VAULT', 
   'TIMEOUT', 'NO_ACCESS', 'PAIRING_FAILED', 'NO_PENDING_PAIRING', 'RUNNING']);
 
 /** Codes whose message offers *Open Hatchlock*. */
-const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT']);
+const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT', 'NO_WRITE']);
 
 /** Codes whose message offers *Open settings*: a switch of the options page refused the click. */
 const OPEN_SETTINGS = new Set(['FILL_LOGINS_OFF', 'FILL_CODES_OFF']);
@@ -55,6 +58,17 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   PROTO_MISMATCH: 'err_protoMismatch',
   FILL_LOGINS_OFF: 'err_fillLoginsOff',
   FILL_CODES_OFF: 'err_fillCodesOff',
+  NO_WRITE: 'err_noWrite',
+  READ_ONLY: 'err_readOnly',
+  NOT_SECURE: 'err_notSecure',
+  LOOKALIKE: 'err_lookalikeNoSite',
+  AMBIGUOUS: 'err_ambiguous',
+  GENERATED_ENTRY: 'err_generatedEntry',
+  INVALID_VALUE: 'err_invalidValue',
+  NO_NEW_PASSWORD_FIELD: 'err_noNewPasswordField',
+  PASSWORD_MISMATCH: 'err_passwordMismatch',
+  EMPTY_PASSWORD: 'err_emptyPassword',
+  GENERATED_NOT_FILLED: 'err_generatedNotFilled',
 };
 
 /** "1 attempt left." or "N attempts left." */
@@ -74,7 +88,10 @@ export function lookalikesOf(vaults: readonly VaultView[]): LookalikeView[] {
   return [...byHost.values()].sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'strong' ? -1 : 1));
 }
 
-export function messageOf(code: string, attemptsLeftCount?: number): string {
+export function messageOf(code: string, attemptsLeftCount?: number, site?: string): string {
+  if (code === 'LOOKALIKE' && site !== undefined) {
+    return t('err_lookalike', { site: displayHost(site) });
+  }
   if (code === 'WRONG_CODE') {
     return attemptsLeftCount === undefined ? t('err_wrongCode') : `${t('err_wrongCode')} ${attemptsLeft(attemptsLeftCount)}`;
   }
@@ -153,6 +170,12 @@ export class Popup {
   private noticeFresh = false;
   private confirming: CandidateView | null = null;
   private confirmingDisconnect = false;
+  /** The app's proposal of a save or generate, waiting for *Confirm*. */
+  private proposal: ProposalView | null = null;
+  /** The generate form, open with its username suggestion. */
+  private generating: { username: string } | null = null;
+  /** The vault (instance) a save or generate goes to, when several are open. */
+  private writeInstance: string | null = null;
   private busy = false;
   /** Since when the content has been shown with the window focused; null without the focus. */
   private armedAt: number | null = null;
@@ -235,6 +258,17 @@ export class Popup {
       this.view = response.view;
     }
     const outcome = response.outcome;
+    if (outcome?.kind === 'proposal') {
+      this.proposal = outcome.proposal;
+      this.generating = null;
+      this.pendingFocus = '|write-confirm';
+    } else if (outcome?.kind === 'generate-form') {
+      this.generating = { username: outcome.username };
+      this.pendingFocus = '|generate-username';
+    } else if (outcome !== undefined && (request.type === 'write-confirm' || request.type === 'write-cancel'
+      || outcome.kind === 'failed' && (request.type === 'save' || request.type === 'generate'))) {
+      this.proposal = null;
+    }
     if (outcome !== undefined) {
       if (outcome.kind === 'done' && outcome.what === 'filled') {
         this.options.close();
@@ -267,14 +301,23 @@ export class Popup {
             return info('notice_disconnected');
           case 'forgotten':
             return info('notice_forgotten');
+          case 'created':
+            return info('notice_created');
+          case 'updated':
+            return info('notice_updated');
+          case 'unchanged':
+            return info('notice_unchanged');
           default:
             return null;
         }
+      case 'proposal':
+      case 'generate-form':
+        return null;
       case 'failed':
         if (outcome.code === 'RUNNING') {
           return null;
         }
-        return { text: messageOf(outcome.code, outcome.attemptsLeft),
+        return { text: messageOf(outcome.code, outcome.attemptsLeft, outcome.site),
           action: OPEN_APP.has(outcome.code) ? 'open-app' : OPEN_SETTINGS.has(outcome.code) ? 'settings' : null,
           urgent: true };
     }
@@ -620,6 +663,182 @@ export class Popup {
         this.vault(root, vault, page.host, view.vaults.length > 1);
       }
     }
+    if (view.vaults.length > 0) {
+      this.writes(root, view.vaults, page.host);
+    }
+  }
+
+  // ------------------------------------------------------------------ save and generate (concept 9)
+
+  /**
+   * *Save this login* and *Generate a password for this site*: each only on a click (guarded like Fill), each
+   * answered by the app's proposal, which names the login it creates or changes and waits for *Confirm*.
+   */
+  private writes(root: HTMLElement, vaults: readonly VaultView[], pageHost: string): void {
+    const section = el('section', undefined, 'writes');
+    section.setAttribute('aria-labelledby', 'writes-heading');
+    const heading = el('h2', t('write_heading'), 'subheading');
+    heading.id = 'writes-heading';
+    section.append(heading);
+    const instances = vaults.map((v) => v.instance);
+    if (this.writeInstance === null || !instances.includes(this.writeInstance)) {
+      this.writeInstance = instances[0] ?? null;
+    }
+    const instance = this.writeInstance;
+    if (instance === null) {
+      return;
+    }
+    if (this.proposal !== null) {
+      this.proposalBox(section, this.proposal, pageHost);
+    } else if (this.generating !== null) {
+      this.generateForm(section, instance);
+    } else {
+      if (vaults.length > 1) {
+        const label = el('label', t('write_vault'));
+        const select = el('select');
+        select.dataset.focus = 'write-vault';
+        for (const vault of vaults) {
+          const option = el('option', vault.vault);
+          option.value = vault.instance;
+          option.selected = vault.instance === instance;
+          select.append(option);
+        }
+        select.addEventListener('change', () => {
+          this.writeInstance = select.value;
+        });
+        label.append(select);
+        section.append(label);
+      }
+      const actions = el('div', undefined, 'actions');
+      actions.append(
+        this.guardedButton(t('action_save'), () => void this.run({ type: 'save', instance: this.writeInstance
+          ?? instance }), 'secondary', 'save'),
+        this.guardedButton(t('action_generate'), () => void this.run({ type: 'generate-prepare' }), 'secondary',
+          'generate'));
+      section.append(actions);
+    }
+    root.append(section);
+  }
+
+  private proposalBox(section: HTMLElement, p: ProposalView, pageHost: string): void {
+    const box = el('div', undefined, 'confirm');
+    const host = displayHost(p.host);
+    const user = p.username === '' ? t('proposal_noUsername') : p.username;
+    const key: Parameters<typeof t>[0] = p.kind === 'save'
+      ? p.action === 'create' ? 'proposal_saveCreate' : 'proposal_saveUpdate'
+      : p.action === 'create' ? 'proposal_generateCreate' : 'proposal_generateUpdate';
+    const question = el('p', t(key as 'proposal_saveCreate', { title: p.title, username: user, host }));
+    question.id = 'proposal-question';
+    box.append(question);
+    if (p.action === 'update') {
+      box.append(el('p', t('proposal_previousKept'), 'muted'));
+    }
+    if (p.lookalike !== null) {
+      box.append(el('p', t('lookalike_weak', { site: displayHost(p.lookalike) }), 'notice lookalike-weak'));
+    }
+    if (p.host !== pageHost) {
+      return; // never: the background checks that the proposal is this page's
+    }
+    box.append(
+      this.guardedButton(t('action_confirm'), () => void this.run({ type: 'write-confirm', instance: p.instance,
+        token: p.token }), 'primary', 'write-confirm', question.id),
+      button(t('common_cancel'), () => {
+        this.pendingFocus = '|save';
+        void this.run({ type: 'write-cancel', instance: p.instance, token: p.token });
+      }, 'secondary', 'write-cancel'));
+    section.append(box);
+  }
+
+  /** Username (suggested from the page, editable) and the generator's options, the app's defaults preset. */
+  private generateForm(section: HTMLElement, instance: string): void {
+    const form = el('form', undefined, 'generate');
+    const userLabel = el('label', t('generate_username'));
+    const username = el('input');
+    username.name = 'username';
+    username.autocomplete = 'off';
+    username.spellcheck = false;
+    username.maxLength = MAX_USERNAME;
+    username.value = this.generating?.username ?? '';
+    username.dataset.focus = 'generate-username';
+    userLabel.append(username);
+
+    const modes = el('fieldset');
+    modes.append(el('legend', t('generate_kind')));
+    const radio = (value: string, text: string, checked: boolean): HTMLInputElement => {
+      const label = el('label', undefined, 'check');
+      const input = el('input');
+      input.type = 'radio';
+      input.name = 'mode';
+      input.value = value;
+      input.checked = checked;
+      input.dataset.focus = `mode-${value}`;
+      label.append(input, document.createTextNode(text));
+      modes.append(label);
+      return input;
+    };
+    const characters = radio('characters', t('generate_characters'), true);
+    radio('words', t('generate_words'), false);
+
+    const lengthLabel = el('label', t('generate_length'));
+    const length = el('input');
+    length.type = 'number';
+    length.name = 'length';
+    length.min = String(GENERATE_LIMITS.minLength);
+    length.max = String(GENERATE_LIMITS.maxLength);
+    length.value = String(GENERATE_DEFAULTS.length);
+    length.dataset.focus = 'generate-length';
+    lengthLabel.append(length);
+    const classes = el('fieldset');
+    classes.append(el('legend', t('generate_classes')));
+    const boxes: [string, HTMLInputElement][] = [];
+    for (const [letter, key] of [['l', 'generate_lower'], ['u', 'generate_upper'], ['d', 'generate_digits'],
+      ['s', 'generate_symbols']] as const) {
+      const label = el('label', undefined, 'check');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.name = `class-${letter}`;
+      input.checked = GENERATE_DEFAULTS.classes.includes(letter);
+      input.dataset.focus = `class-${letter}`;
+      label.append(input, document.createTextNode(t(key)));
+      classes.append(label);
+      boxes.push([letter, input]);
+    }
+    const wordsLabel = el('label', t('generate_wordCount'));
+    const words = el('input');
+    words.type = 'number';
+    words.name = 'words';
+    words.min = String(GENERATE_LIMITS.minWords);
+    words.max = String(GENERATE_LIMITS.maxWords);
+    words.value = String(GENERATE_DEFAULTS.words);
+    words.dataset.focus = 'generate-words';
+    wordsLabel.append(words);
+    form.append(userLabel, modes, lengthLabel, classes, wordsLabel, el('p', t('generate_defaults'), 'muted'));
+
+    const submit = this.guardedButton(t('action_generateSubmit'), () => {
+      const options: GenerateOptions = characters.checked
+        ? { mode: 'characters', length: Number(length.value),
+          classes: boxes.filter(([, b]) => b.checked).map(([l]) => l).join('') }
+        : { mode: 'words', words: Number(words.value) };
+      if (options.mode === 'characters' && (options.classes === '' || !Number.isInteger(options.length)
+        || options.length < GENERATE_LIMITS.minLength || options.length > GENERATE_LIMITS.maxLength)
+        || options.mode === 'words' && (!Number.isInteger(options.words) || options.words < GENERATE_LIMITS.minWords
+        || options.words > GENERATE_LIMITS.maxWords)) {
+        this.setNotice({ text: t('err_invalidOptions'), action: null, urgent: true });
+        this.render();
+        return;
+      }
+      void this.run({ type: 'generate', instance, username: username.value, options });
+    }, 'primary', 'generate-submit');
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      submit.click();
+    });
+    form.append(submit, button(t('common_cancel'), () => {
+      this.generating = null;
+      this.pendingFocus = '|generate';
+      this.render();
+    }, 'secondary', 'generate-cancel'));
+    section.append(form);
   }
 
   private lookalikeTexts(lookalike: LookalikeView, pageHost: string): [string, string] {

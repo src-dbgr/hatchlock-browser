@@ -29,6 +29,20 @@ section "Browser bridge" (the protocol).
     homograph, `github.com.evil.example`, `paypal.secure-login.com`): "This is not github.com"; or a
     calm notice when it may be a sister site (`amazon.de` for `amazon.com`, `github-login.example`, one
     edit): "You saved a login for amazon.de, not for this site." Nothing is offered to fill there.
+  * *Save this login* (under *Save or generate*): reads the username and the password you typed into
+    the visible form at this click (the same visibility checks as a fill; a confirmation field must
+    match) and sends them to the app, which proposes a new login for this website or a new password
+    for your saved login with that username; nothing is saved before *Confirm*. An update keeps the
+    old password in Hatchlock as previous password.
+  * *Generate a password for this site* on a sign-up or change-password page: the username
+    (suggested from the page's email or username field) and the generator's options (the app's
+    defaults: 32 characters of every kind, or 6 words). On *Confirm* the app saves the login first and
+    only then answers its new password, which is filled into the new-password field and its
+    confirmation.
+  * Both need *May save logins* for this browser, granted in the Hatchlock app (off by default; the
+    app asks on the first try). New logins only for `https` pages, never for a page that imitates a
+    saved site, never into another website's login. The password goes to the app as bytes and is
+    dropped; nothing is stored here. Save, Generate and Confirm wait 600 ms like Fill.
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
 * **Menu inside the page** (off by default; turn it on in the settings): a small Hatchlock button
@@ -67,7 +81,7 @@ section "Browser bridge" (the protocol).
   * *Disconnect this browser*, as in the popup.
 * Several running Hatchlock instances (vault folders) are supported: one connection each.
 
-Not yet: filling inside frames, saving logins, generating passwords, cards and identities
+Not yet: filling inside frames, saving logins automatically on submit (not planned), cards and identities
 (concept, section 11).
 
 **Languages:** English and German. The browser shows the extension in its own UI language when there is a
