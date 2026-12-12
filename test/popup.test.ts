@@ -174,20 +174,54 @@ describe('candidates', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
     await screen.findByText('Code copied — cleared in 20 s.');
     expect(screen.getByText('The copied code is valid for 9 s more.')).toBeTruthy();
-    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'totp' });
+    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'totp', confirmed: false });
     answer = () => ({ outcome: { kind: 'copied', what: 'password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Copy password' }));
     await screen.findByText('Password copied — cleared in 20 s.');
     expect(document.querySelector('[data-countdown]')).toBeNull();
-    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'password' });
+    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'password', confirmed: false });
     answer = () => ({ outcome: { kind: 'copied', what: 'username' } });
     fireEvent.click(screen.getByRole('button', { name: 'Copy username' }));
     await screen.findByText('Username copied — cleared in 20 s.');
-    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'username' });
+    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'username', confirmed: false });
     answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fill code' }));
     await waitFor(() => expect(close).toHaveBeenCalled());
     expect(requests.at(-1)).toEqual({ type: 'fill-code', instance: A, ref: 'ref-1' });
+  });
+
+  it('a site match: Copy password and Copy code ask first, naming both hosts; Copy username does not', async () => {
+    await open(readyView([candidate({ matchedHost: 'accounts.example.com', match: 'site', hasTotp: true })],
+      { page: { ...page, host: 'sites.example.com', origin: 'https://sites.example.com' } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy password' }));
+    expect(requests.map((r) => r.type)).toEqual(['view']);
+    const question = screen.getByText('Copy the password of accounts.example.com for sites.example.com?');
+    const confirm = screen.getByRole('button', { name: 'Copy password' });
+    expect(document.activeElement).toBe(confirm);
+    expect(confirm.getAttribute('aria-describedby')).toContain(question.id);
+    answer = () => ({ outcome: { kind: 'copied', what: 'password' } });
+    fireEvent.click(confirm);
+    await screen.findByText('Password copied — cleared in 20 s.');
+    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'password', confirmed: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    screen.getByText('Copy the one-time code of accounts.example.com for sites.example.com?');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy code' }));
+    expect(requests.filter((r) => r.type === 'copy')).toHaveLength(1);
+
+    answer = () => ({ outcome: { kind: 'copied', what: 'username' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy username' }));
+    await screen.findByText('Username copied — cleared in 20 s.');
+    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'username', confirmed: false });
+  });
+
+  it('offers Fill as the main button and the copies as secondary ones', async () => {
+    await open(readyView([candidate({ hasTotp: true })]));
+    expect(screen.getByRole('button', { name: 'Fill' }).className).toBe('primary');
+    for (const name of ['Copy username', 'Copy password', 'Copy code']) {
+      expect(screen.getByRole('button', { name }).className).toBe('secondary');
+    }
   });
 
   it('shows vault text as text, never as markup', async () => {

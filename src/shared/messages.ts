@@ -110,7 +110,9 @@ export type Request =
   | { readonly type: 'pair-cancel' }
   | { readonly type: 'fill'; readonly instance: string; readonly ref: string; readonly confirmed: boolean }
   | { readonly type: 'fill-code'; readonly instance: string; readonly ref: string }
-  | { readonly type: 'copy'; readonly instance: string; readonly ref: string; readonly what: CopyWhat }
+  /** `confirmed`: the popup's confirmation of a `site` match naming both hosts (a password or a code, as a fill). */
+  | { readonly type: 'copy'; readonly instance: string; readonly ref: string; readonly what: CopyWhat;
+    readonly confirmed: boolean }
   | { readonly type: 'disconnect' }
   | { readonly type: 'forget' }
   | { readonly type: 'save'; readonly instance: string }
@@ -195,7 +197,8 @@ export function parseRequest(value: unknown): Request | null {
       return isString(m.instance, 16) && isString(m.ref, 64) ? { type: m.type, instance: m.instance, ref: m.ref } : null;
     case 'copy':
       return isString(m.instance, 16) && isString(m.ref, 64) && typeof m.what === 'string' && COPY_WHAT.has(m.what)
-        ? { type: 'copy', instance: m.instance, ref: m.ref, what: m.what as CopyWhat } : null;
+        && typeof m.confirmed === 'boolean'
+        ? { type: 'copy', instance: m.instance, ref: m.ref, what: m.what as CopyWhat, confirmed: m.confirmed } : null;
     case 'save':
     case 'pick':
       return isString(m.instance, 16) ? { type: m.type, instance: m.instance } : null;

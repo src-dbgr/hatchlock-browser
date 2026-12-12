@@ -37,6 +37,16 @@ interface Notice {
 /** The id of the hidden description of the action guard's buttons while they wait. */
 const GUARD_HINT_ID = 'guard-hint';
 
+/** What a confirmation of a `site` match is for: a fill, or the app's copy of the password or the code. */
+type ConfirmAction = 'fill' | 'password' | 'totp';
+
+/** The question, the confirming button's label and the focus key of the button that opened it. */
+const CONFIRM: Readonly<Record<ConfirmAction, { question: MessageKey; label: MessageKey; opener: string }>> = {
+  fill: { question: 'confirm_fill', label: 'action_fill', opener: 'fill' },
+  password: { question: 'confirm_copyPassword', label: 'action_copyPassword', opener: 'copy-password' },
+  totp: { question: 'confirm_copyCode', label: 'action_copyCode', opener: 'copy-code' },
+};
+
 /** The notice of each copy: the app clears the clipboard after 20 s. */
 const COPIED_TEXT: Readonly<Record<CopyWhat, MessageKey>> = {
   username: 'notice_copiedUsername',
@@ -180,7 +190,8 @@ export class Popup {
   private notice: Notice | null = null;
   /** The notice was set by the last request and has not been announced yet. */
   private noticeFresh = false;
-  private confirming: CandidateView | null = null;
+  /** A `site` match waiting for the second click on a confirmation naming both hosts: to fill, or to copy. */
+  private confirming: { readonly candidate: CandidateView; readonly action: ConfirmAction } | null = null;
   private confirmingDisconnect = false;
   /** The app's proposal of a save or generate, waiting for *Confirm*. */
   private proposal: ProposalView | null = null;
@@ -1015,42 +1026,56 @@ export class Popup {
     if (c.reprompt) {
       li.append(el('span', t('entry_protected'), 'badge'));
     }
-    if (this.confirming === c) {
+    if (this.confirming?.candidate === c) {
+      const action = this.confirming.action;
+      const texts = CONFIRM[action];
       const box = el('div', undefined, 'confirm');
-      const question = el('p', t('confirm_fill', { from: displayHost(c.matchedHost), to: displayHost(pageHost) }));
+      const hosts = { from: displayHost(c.matchedHost), to: displayHost(pageHost) };
+      const question = el('p', t(texts.question as 'confirm_fill', hosts));
       question.id = `${id}-confirm`;
       box.append(question);
       box.append(
-        this.guardedButton(t('action_fill'), () => {
+        this.guardedButton(t(texts.label as 'action_fill'), () => {
           this.confirming = null;
-          void this.run({ type: 'fill', instance: c.instance, ref: c.ref, confirmed: true });
-        }, 'primary', 'confirm-fill', question.id),
+          void this.run(action === 'fill' ? { type: 'fill', instance: c.instance, ref: c.ref, confirmed: true }
+            : { type: 'copy', instance: c.instance, ref: c.ref, what: action, confirmed: true });
+        }, 'primary', action === 'fill' ? 'confirm-fill' : `confirm-${texts.opener}`, question.id),
         button(t('common_cancel'), () => {
           this.confirming = null;
-          this.pendingFocus = `${li.dataset.key ?? ''}|fill`;
+          this.pendingFocus = `${li.dataset.key ?? ''}|${texts.opener}`;
           this.render();
         }, 'secondary', 'confirm-cancel'));
       li.append(box);
       return li;
     }
+    /** A site match needs a second click on a confirmation naming both hosts (a fill, a password, a code). */
+    const confirmFirst = (action: ConfirmAction): boolean => {
+      if (c.match !== 'site') {
+        return false;
+      }
+      this.confirming = { candidate: c, action };
+      this.pendingFocus = `${li.dataset.key ?? ''}|${action === 'fill' ? 'confirm-fill' : `confirm-${CONFIRM[action].opener}`}`;
+      this.render();
+      return true;
+    };
     const actions = el('div', undefined, 'actions');
     actions.append(this.guardedButton(t('action_fill'), () => {
-      if (c.match === 'site') {
-        this.confirming = c; // a site match needs a second click on a confirmation naming both hosts
-        this.pendingFocus = `${li.dataset.key ?? ''}|confirm-fill`;
-        this.render();
-        return;
+      if (!confirmFirst('fill')) {
+        void this.run({ type: 'fill', instance: c.instance, ref: c.ref, confirmed: false });
       }
-      void this.run({ type: 'fill', instance: c.instance, ref: c.ref, confirmed: false });
     }, 'primary', 'fill', describedBy));
     if (c.hasTotp) {
       actions.append(this.guardedButton(t('action_fillCode'), () => void this.run({ type: 'fill-code',
         instance: c.instance, ref: c.ref }), undefined, 'fill-code', describedBy));
     }
-    // the app copies: the value never comes into this popup (concept 5.3)
+    // the app copies: the value never comes into this popup (concept 5.3); Fill stays the main button, the copies
+    // are secondary (a copy reaches the whole system's clipboard, a fill only the checked field)
     const copy = (what: CopyWhat, label: MessageKey, focus: string): HTMLButtonElement => this.guardedButton(
-      t(label), () => void this.run({ type: 'copy', instance: c.instance, ref: c.ref, what }), undefined, focus,
-      describedBy);
+      t(label), () => {
+        if (what === 'username' || !confirmFirst(what)) {
+          void this.run({ type: 'copy', instance: c.instance, ref: c.ref, what, confirmed: false });
+        }
+      }, 'secondary', focus, describedBy);
     if (c.username !== '') {
       actions.append(copy('username', 'action_copyUsername', 'copy-username'));
     }

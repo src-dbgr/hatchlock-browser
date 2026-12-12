@@ -101,7 +101,6 @@ export function parseCandidates(instance: string, message: Message, pageHost: st
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 
-/** Checks a `proposal` answer for the request of `kind` on the page `pageHost`; anything malformed is PROTOCOL. */
 /** What the app says it copied: `what`, and for a code its period and the seconds left; never a value. */
 export interface Copied {
   readonly what: CopyWhat;
@@ -136,6 +135,7 @@ export function parseCopied(message: Message, what: CopyWhat): Copied {
   return { what, period: period as number, remaining: remaining as number };
 }
 
+/** Checks a `proposal` answer for the request of `kind` on the page `pageHost`; anything malformed is PROTOCOL. */
 export function parseProposal(instance: string, message: Message, kind: 'save' | 'generate',
   pageHost: string): ProposalView {
   const token = text(message.token, 22);
@@ -385,12 +385,13 @@ export class Bridge {
 
   /**
    * `copy`: the app copies the username, the password or the current code to the system clipboard and clears it
-   * after 20 s; the value never crosses the bridge and never enters the browser. Resolves with what the app says
+   * after 20 s; the value never crosses the bridge and never passes through the extension. Resolves with what the app says
    * it copied (for a code, its period and the seconds left).
    */
-  async copy(session: Session, ref: string, page: PageInfo, what: CopyWhat): Promise<Copied> {
+  async copy(session: Session, ref: string, page: PageInfo, what: CopyWhat, confirmed = false): Promise<Copied> {
+    // `confirmed` only for the confirmed copy of a `site` match: the app refuses that copy without it
     const answer = await session.request({ type: 'copy', ref, scheme: page.scheme, host: page.host,
-      port: page.port, what });
+      port: page.port, what, ...(confirmed ? { confirmed: true } : {}) });
     const message = json(session, answer);
     throwIfError(message);
     try {

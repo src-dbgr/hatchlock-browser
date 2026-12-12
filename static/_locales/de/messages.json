@@ -343,6 +343,28 @@
       }
     }
   },
+  "confirm_copyPassword": {
+    "message": "Das Passwort von $FROM$ für $TO$ kopieren?",
+    "placeholders": {
+      "from": {
+        "content": "$1"
+      },
+      "to": {
+        "content": "$2"
+      }
+    }
+  },
+  "confirm_copyCode": {
+    "message": "Den Einmalcode von $FROM$ für $TO$ kopieren?",
+    "placeholders": {
+      "from": {
+        "content": "$1"
+      },
+      "to": {
+        "content": "$2"
+      }
+    }
+  },
   "action_fill": {
     "message": "Ausfüllen"
   },

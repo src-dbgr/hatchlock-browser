@@ -196,6 +196,17 @@ describe('popup: axe finds nothing in any state, in either language', () => {
       expectNoRawKeys();
     });
 
+    it(`${locale}: the confirmation of a copy for a site match`, async () => {
+      const time = clock();
+      await openPopup(locale, readyView([candidate({ match: 'site', matchedHost: 'login.example.com', hasTotp: true })]),
+        () => ({}), time);
+      time.advance(600);
+      fireEvent.click(screen.getByRole('button', { name: t('action_copyCode') }));
+      expect(screen.getByText(t('confirm_copyCode', { from: 'login.example.com', to: 'example.com' }))).toBeTruthy();
+      expect(await violations()).toEqual([]);
+      expectNoRawKeys();
+    });
+
     it(`${locale}: the generate form and a proposal waiting for confirmation`, async () => {
       const time = clock();
       await openPopup(locale, readyView([candidate()]), (r) => r.type === 'generate-prepare'

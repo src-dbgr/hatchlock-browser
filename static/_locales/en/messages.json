@@ -353,6 +353,28 @@
       }
     }
   },
+  "confirm_copyPassword": {
+    "message": "Copy the password of $FROM$ for $TO$?",
+    "placeholders": {
+      "from": {
+        "content": "$1"
+      },
+      "to": {
+        "content": "$2"
+      }
+    }
+  },
+  "confirm_copyCode": {
+    "message": "Copy the one-time code of $FROM$ for $TO$?",
+    "placeholders": {
+      "from": {
+        "content": "$1"
+      },
+      "to": {
+        "content": "$2"
+      }
+    }
+  },
   "action_fill": {
     "message": "Fill"
   },

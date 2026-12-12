@@ -91,7 +91,7 @@ describe('copy through the app', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Copy password' }));
     await screen.findByText('Password copied — cleared in 20 s.');
     expect(app.copied).toEqual([PASSWORD]);
-    expect(sent.at(-1)).toEqual({ type: 'copy', instance: A, ref: expect.any(String), what: 'password' });
+    expect(sent.at(-1)).toEqual({ type: 'copy', instance: A, ref: expect.any(String), what: 'password', confirmed: false });
     expect(html()).not.toContain(PASSWORD);
     expect(html()).not.toContain('pässword');
     expect(app.requests.some((r) => r.type === 'secret')).toBe(false);

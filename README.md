@@ -25,8 +25,11 @@ section "Browser bridge" (the protocol).
     both hosts. *Copy username*, *Copy password* and *Copy code* make the **app** copy the value to the
     system clipboard and clear it after 20 seconds if it still holds it: the value never comes into the
     browser, and the popup says "Copied — cleared in 20 s" (for a code, also how many seconds it stays
-    valid). A copied password or code counts against the app's budgets like a fill and needs the app's
-    confirmation for a protected login; a copied username counts as a lookup. *Fill code* writes the
+    valid). A copied password or code counts against the app's budgets like a fill, needs the app's
+    confirmation for a protected login and, for a login of another address of the site, the same
+    confirmation naming both hosts as *Fill*; a copied username counts as a lookup. *Fill* stays the
+    main button: a copy reaches the whole system's clipboard (other programs, a clipboard history or
+    sync) for up to 20 seconds, and the app clears it at once when it locks. *Fill code* writes the
     code into a field marked `autocomplete="one-time-code"`.
   * A page without logins that resembles a saved site gets, instead of "No logins", a warning that
     names both hosts (with the punycode of a confusable one) when the resemblance is strong (a
@@ -72,8 +75,8 @@ section "Browser bridge" (the protocol).
     each only turns a feature off, or on where it still needs your click in Hatchlock's own UI (and, for the
     menu, a permission the browser grants only on your click); the appearance changes colours.
   * *Fill logins* and *Fill one-time codes* (both on by default). Turned off, the background refuses the click
-    (`FILL_LOGINS_OFF`, `FILL_CODES_OFF`) before it asks the app for anything, and the popup says so. The copy
-    buttons are not affected.
+    (`FILL_LOGINS_OFF`, `FILL_CODES_OFF`) before it asks the app for anything, and the popup says so. They apply to
+    *Copy password* and *Copy code* too (the same exposure); *Copy username* is not affected.
   * *Menu inside the page* (off by default). Turning it on asks the browser for the permission to access the
     websites you visit (`http://*/*`, `https://*/*`): the button has to be added to their pages. The menu looks
     there only at which focused field is a login field and where it is. If the browser refuses, the menu stays off; if the

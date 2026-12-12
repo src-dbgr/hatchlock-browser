@@ -255,6 +255,10 @@ class AppConnection {
           this.app.copied.push(ref.login.totp!);
           return this.seal(json({ type: 'ok' }));
         }
+        if (request.type === 'copy' && what !== 'username' && ref.login.match === 'site'
+          && request.confirmed !== true) {
+          return this.seal(json(err('CONFIRM_SITE'))); // as the app: a site match only after the confirmation
+        }
         if (request.type === 'copy') {
           // as the app: the value goes onto its own clipboard, the answer names only what (and a code's time)
           this.app.copied.push(what === 'username' ? ref.login.username : what === 'password' ? ref.login.password
