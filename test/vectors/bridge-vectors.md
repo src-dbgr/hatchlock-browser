@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `4ebbb90933dcc9a94c45d2071c5f57d8c7c79bdd545f4bdf4dc9fa008c3ea211`
+SHA-256: `10210a2572e900b476dda570bdd2444710b836c775d328f6ae6d0d85b1614412`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -42,6 +42,7 @@ and `envelope` are the exact text of one protocol message (JSON as sent, byte fo
 | `writes` | saving and generating on a second connection, see below |
 | `picks` | "Search in Hatchlock" on a third connection: a picker, the user's choice in the app, its one candidate, see below |
 | `copies` | the app copying a username, a password and a one-time code on a fourth connection, see below |
+| `health` | the password check's flags on candidates and `health.show` on a fifth connection, see below |
 
 ## Transcript
 
@@ -117,3 +118,14 @@ one (`NO_TOTP`), an unknown `what` (`BAD_REQUEST`), the one-time code of `accoun
 `copyTotp` (answered `ok`), and on the protected `bank.example` login the username (copied: it is listed
 anyway) and the password (`REPROMPT`). A step with `appAction` `advance2s` comes 2 seconds after the one
 before it (beyond the one secret a second); 31 seconds pass before `hello`. No answer holds a copied value.
+
+## Health
+
+`health` is a fifth connection of its own pairing, laid out as `copies`. Before its first step the app's
+vault gets three more logins for `forum.example`: `Forum` and `Forum (old account)`, which share a weak
+password, and the protected `Forum admin` with another weak password (the generator's `healthLogins`).
+`candidates` for `forum.example` lists all three: the first two with `"health":["weak","reused"]`, the
+protected one without `health` (the findings about a re-prompt login's password stay in the app).
+`health.show` with the ref of `Forum` is answered `ok` (the app draws the 8-byte id of the request its UI
+shows); with a field beyond the ref and the origin it is `BAD_REQUEST`, with a ref the app never gave
+`NOT_FOUND`. No answer holds a password, a hash, a strength or a count.

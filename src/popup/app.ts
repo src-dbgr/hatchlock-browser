@@ -55,7 +55,6 @@ const COPIED_TEXT: Readonly<Record<CopyWhat, MessageKey>> = {
   totp: 'notice_copiedCode',
 };
 
-/** The text of each code whose message is fixed. */
 /** The badge of each flag of the app's password check: a text, never a color alone. */
 const HEALTH_TEXT: Readonly<Record<HealthFlag, MessageKey>> = {
   weak: 'health_weak',
@@ -64,6 +63,7 @@ const HEALTH_TEXT: Readonly<Record<HealthFlag, MessageKey>> = {
   breached: 'health_breached',
 };
 
+/** The text of each code whose message is fixed. */
 const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   CONFIRM_IN_APP: 'err_confirmInApp',
   REPROMPT: 'err_reprompt',
