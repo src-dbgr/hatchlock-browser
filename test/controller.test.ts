@@ -518,3 +518,45 @@ describe('Search in Hatchlock (concept 5.6)', () => {
       .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
   });
 });
+
+describe('the password check of a login', () => {
+  beforeEach(async () => {
+    app.addInstance(A, 'UNLOCKED', [
+      { title: 'Example', username: 'ann', password: 'pw-ann', host: 'example.com', matchedHost: 'example.com',
+        match: 'exact', health: ['weak', 'breached'] },
+      { title: 'Fine', username: 'bob', password: 'pw-bob', host: 'example.com', matchedHost: 'example.com',
+        match: 'exact' },
+    ]);
+    await pair();
+  });
+
+  it('passes the flags on and opens the app\'s check with only the ref and the page\'s origin', async () => {
+    const [flagged, fine] = await ready();
+    expect(flagged!.health).toEqual(['weak', 'breached']);
+    expect(fine!.health).toEqual([]);
+    const outcome = (await controller.handle({ type: 'open-health', instance: A, ref: flagged!.ref })).outcome;
+    expect(outcome).toEqual({ kind: 'done', what: 'health-shown' });
+    expect(app.requests.filter((r) => r.type === 'health.show')).toEqual([{ type: 'health.show', ref: flagged!.ref,
+      scheme: 'https', host: 'example.com', port: 443 }]);
+    expect(app.requests.some((r) => r.type === 'secret' || r.type === 'copy')).toBe(false);
+  });
+
+  it('refuses a login without a finding, a ref it did not list and another page', async () => {
+    const [flagged, fine] = await ready();
+    expect((await controller.handle({ type: 'open-health', instance: A, ref: fine!.ref })).outcome)
+      .toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    expect((await controller.handle({ type: 'open-health', instance: A, ref: 'unknown' })).outcome)
+      .toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    tab = { active: true, url: 'https://other.example/' };
+    expect((await controller.handle({ type: 'open-health', instance: A, ref: flagged!.ref })).outcome)
+      .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
+    expect(app.requests.filter((r) => r.type === 'health.show')).toEqual([]);
+  });
+
+  it('passes the app\'s refusal on', async () => {
+    const [flagged] = await ready();
+    app.instances.get(A)!.healthError = 'RATE_LIMITED';
+    expect((await controller.handle({ type: 'open-health', instance: A, ref: flagged!.ref })).outcome)
+      .toEqual({ kind: 'failed', code: 'RATE_LIMITED' });
+  });
+});

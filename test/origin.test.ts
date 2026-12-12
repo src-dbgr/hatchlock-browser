@@ -78,5 +78,9 @@ describe('popup requests', () => {
     expect(parseRequest({ type: 'write-confirm', instance: 'a', token: 'bad token' })).toBeNull();
     // the popup never sends a password: there is no field for one
     expect(parseRequest({ type: 'save', instance: 'a', password: 'x' })).toEqual({ type: 'save', instance: 'a' });
+    expect(parseRequest({ type: 'open-health', instance: 'a', ref: 'b', url: 'x' }))
+      .toEqual({ type: 'open-health', instance: 'a', ref: 'b' });
+    expect(parseRequest({ type: 'open-health', instance: 'a' })).toBeNull();
+    expect(parseRequest({ type: 'open-health', instance: 'a', ref: 'r'.repeat(65) })).toBeNull();
   });
 });

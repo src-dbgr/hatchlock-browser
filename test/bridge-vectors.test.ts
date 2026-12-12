@@ -75,6 +75,10 @@ interface Vectors {
     instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
     appNonce: string; sessionKey: string; steps: (Step & { appAction?: string; answerText?: string })[];
   };
+  health: {
+    instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
+    appNonce: string; sessionKey: string; steps: (Step & { answerText?: string })[];
+  };
 }
 
 const FILE = new URL('./vectors/bridge-vectors.json', import.meta.url);
@@ -281,6 +285,9 @@ describe('the vectors file', () => {
       'copy (unknown what)', 'candidates (accounts.shop.example)', 'copy (one-time code)',
       'copyTotp (the earlier form)', 'candidates (bank.example)', 'copy (username of a protected login)',
       'copy (password of a protected login)']);
+    expect(V.health.steps.map((s) => s.name)).toEqual(['pair.begin', 'pair.confirm', 'hello',
+      'candidates (forum.example)', 'health.show', 'health.show (a field beyond the ref and origin)',
+      'health.show (a ref the app never gave)']);
   });
 });
 
@@ -683,6 +690,41 @@ describe('copies by the app', () => {
     for (const s of C.steps.filter((x) => x.name.startsWith('copy'))) {
       const answer = s.answerText ?? '';
       expect(answer, s.name).not.toMatch(/github-password|bank-password|"octo"|"jane"|\d{6}/);
+    }
+  });
+});
+
+describe('the password check beside a candidate', () => {
+  const H = V.health;
+
+  it('replays the health exchange: flags only, none for a protected login, and health.show answered ok', async () => {
+    expect(H.instance).toBe(T.instance);
+    const script = new Script(H.steps.map((s) => ({ request: s.request, answer: s.answer })));
+    const bridge = new Bridge({ connect: script.connect, caller: H.caller, store: memoryPairingStore(), timeoutMs: 1000 });
+    await bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome');
+    nextNonce(H.extensionNonce);
+    await bridge.pairConfirm(JSON.parse(H.steps[1]!.request).code);
+    const session = bridge.session(H.instance)!;
+    const FORUM: PageInfo = { origin: 'https://forum.example', scheme: 'https', host: 'forum.example', port: 443 };
+
+    const view = await bridge.candidates(session, FORUM);
+    expect(view.candidates.map((c) => [c.title, c.reprompt, c.health])).toEqual([
+      ['Forum', false, ['weak', 'reused']],
+      ['Forum (old account)', false, ['weak', 'reused']],
+      ['Forum admin', true, []],
+    ]);
+    const ref = view.candidates.find((c) => c.title === 'Forum')!.ref;
+    await bridge.showHealth(session, ref, FORUM);
+    // the extension never sends more than the ref and the origin; the app refuses it all the same
+    const extra = await session.request({ type: 'health.show', ref, scheme: 'https', host: 'forum.example', port: 443,
+      entry: 'Forum' });
+    expect(extra.kind === 'json' && extra.message.error).toBe('BAD_REQUEST');
+    expect(await failure(bridge.showHealth(session, 'AAAAAAAAAAAAAAAAAAAAAA', FORUM))).toBe('NOT_FOUND');
+    expect(session.alive).toBe(true);
+    expect(script.mismatches).toEqual([]);
+    expect(script.exchanges).toEqual([]);
+    for (const s of H.steps.filter((x) => x.sequence !== undefined)) {
+      expect(s.answerText ?? '', s.name).not.toMatch(/Summer2024!|password1|"bits"|"score"|"count"/);
     }
   });
 });

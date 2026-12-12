@@ -107,6 +107,28 @@ li {
   padding: 0 4px;
 }
 
+/* the app's password check of a login: text badges and a link to the check in the app */
+.health {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.health-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.badge-health {
+  display: inline-block;
+  border-color: var(--danger);
+}
+
 .actions,
 .confirm {
   display: flex;

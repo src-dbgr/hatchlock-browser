@@ -9,7 +9,7 @@ const page = { origin: 'https://example.com', scheme: 'https' as const, host: 'e
 
 function candidate(over: Partial<CandidateView> = {}): CandidateView {
   return { instance: A, ref: 'ref-1', title: 'Example', username: 'ann', matchedHost: 'example.com', match: 'exact',
-    reprompt: false, hasTotp: false, ...over };
+    reprompt: false, hasTotp: false, health: [], ...over };
 }
 
 function readyView(candidates: CandidateView[], over: Partial<Extract<View, { kind: 'ready' }>> = {}): View {
@@ -596,5 +596,37 @@ describe('Search in Hatchlock', () => {
   it('explains that another choice waits in the app, with Open Hatchlock', () => {
     expect(messageOf('PICK_BUSY')).toBe('Hatchlock is waiting for a choice for another page. Choose or cancel it there first.');
     expect(messageOf('PICK_LOOKALIKE')).toBe('This page imitates a saved site. Hatchlock offers no login here.');
+  });
+});
+
+describe('the password check of a login', () => {
+  it('shows a text badge per flag and opens the check in the app', async () => {
+    await open(readyView([candidate({ health: ['weak', 'reused', 'old', 'breached'] })]));
+    const list = screen.getByRole('list', { name: 'Password health' });
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual(['Weak password', 'Used elsewhere',
+      'Over a year old', 'Found in a leak']);
+    answer = () => ({ outcome: { kind: 'done', what: 'health-shown' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Hatchlock' }));
+    await screen.findByText('Asked Hatchlock to show its password check for this login.');
+    expect(requests.at(-1)).toEqual({ type: 'open-health', instance: A, ref: 'ref-1' });
+  });
+
+  it('shows nothing for a login without a finding or with re-prompt', async () => {
+    await open(readyView([candidate(), candidate({ ref: 'ref-2', reprompt: true, health: ['weak'] })]));
+    expect(screen.queryByRole('list', { name: 'Password health' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open in Hatchlock' })).toBeNull();
+  });
+
+  it('says when the app could not check the passwords', async () => {
+    await open(readyView([candidate()], { vaults: [{ instance: A, vault: 'Personal', candidates: [candidate()],
+      truncated: false, lookalike: null, healthUnavailable: true }] }));
+    expect(screen.getByText('Passwords not checked: open Check passwords in Hatchlock.')).toBeTruthy();
+  });
+
+  it('says why the app could not be opened', async () => {
+    await open(readyView([candidate({ health: ['old'] })]));
+    answer = () => ({ outcome: { kind: 'failed', code: 'RATE_LIMITED' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Hatchlock' }));
+    await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent ?? '').not.toBe(''));
   });
 });

@@ -1,6 +1,6 @@
 {
   "about" : "Known-answer vectors of the Hatchlock browser bridge (docs/API.md \"Browser bridge\"), written by the app's BridgeVectorsTest from its implementation and checked by the app and the browser extension. The format is described in bridge-vectors.md beside this file.",
-  "version" : 5,
+  "version" : 6,
   "keys" : [
     {
       "name" : "API.md example (Chromium)",
@@ -1358,6 +1358,89 @@
         "requestPlaintext" : "{\"type\":\"copy\",\"ref\":\"uP5ciFz68g5rlDtQJeB-Mw\",\"scheme\":\"https\",\"host\":\"bank.example\",\"port\":443,\"what\":\"password\"}",
         "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a22524550524f4d5054227d",
         "answerText" : "{\"type\":\"error\",\"error\":\"REPROMPT\"}"
+      }
+    ]
+  },
+  "health" : {
+    "instance" : "0123456789abcdef",
+    "caller" : "chromium:abcdefghijklmnopabcdefghijklmnop",
+    "pairingId" : "2ee2af587a14f4858ca12305c985ed83",
+    "pairingKey" : "f2354f390eebff2ad0f6eadcdd9d39cd893ca9b7e6ccedcc8b44a650783c3a40",
+    "extensionNonce" : "e0a979da897013d5089e52043dffee620c8a04b93dc25e4c5eaf0e957ff46982",
+    "appNonce" : "b9bb71c200b839bd32fe7632bd14ca1264fa6b292f2bcbce5ea863ae2ddb6f82",
+    "sessionKey" : "08c21d7f190f5688f75418c737fc09f77b442b414f59c77b6d0e06ec99b43c74",
+    "steps" : [
+      {
+        "name" : "pair.begin",
+        "appRandom" : [
+          "01020304"
+        ],
+        "request" : "{\"type\":\"pair.begin\",\"browser\":\"Chrome\",\"label\":\"Chrome\"}",
+        "answer" : "{\"type\":\"pair.pending\",\"expires\":\"2026-12-10T10:02:00Z\",\"attempts\":3}"
+      },
+      {
+        "name" : "pair.confirm",
+        "appRandom" : [
+          "2ee2af587a14f4858ca12305c985ed83",
+          "f2354f390eebff2ad0f6eadcdd9d39cd893ca9b7e6ccedcc8b44a650783c3a40"
+        ],
+        "request" : "{\"type\":\"pair.confirm\",\"code\":\"454530\"}",
+        "answer" : "{\"type\":\"paired\",\"pairingId\":\"2ee2af587a14f4858ca12305c985ed83\",\"key\":\"8jVPOQ7r/yrQ9urc3Z05zYk8qbfmzO3Mi0SmUHg8OkA=\"}"
+      },
+      {
+        "name" : "hello",
+        "appRandom" : [
+          "b9bb71c200b839bd32fe7632bd14ca1264fa6b292f2bcbce5ea863ae2ddb6f82"
+        ],
+        "request" : "{\"type\":\"hello\",\"pairingId\":\"2ee2af587a14f4858ca12305c985ed83\",\"instance\":\"0123456789abcdef\",\"nonce\":\"4Kl52olwE9UInlIEPf/uYgyKBLk9wl5MXq8OlX/0aYI=\"}",
+        "answer" : "{\"type\":\"hello\",\"nonce\":\"ubtxwgC4Ob0y/nYyvRTKEmT6aykvK8vOXqhjri3bb4I=\",\"mac\":\"6IetpQRi56sxCWjoKS0VX+bncbm6azRPyZNE0luzzZk=\"}",
+        "extensionRandom" : "e0a979da897013d5089e52043dffee620c8a04b93dc25e4c5eaf0e957ff46982"
+      },
+      {
+        "name" : "candidates (forum.example)",
+        "appRandom" : [
+          "22cbfbf0205f8adc1943e73f3c333628",
+          "02418cc8315b56f2d60523e444ff853c",
+          "d8acc2305be71a4a5c8b59354ea3fb6d"
+        ],
+        "request" : "{\"s\":1,\"c\":\"Og16OJEVl7kRay7xRg5xKxe2pPXkvfA6o0jfHuu3EoAwpMRB2f+YElTjc0cLm8amHRN/PBE+9gjzjJuSBiUfzAf4Xsx1HbYaQJYUuEA2LUXhq5bT4VnPyw==\"}",
+        "answer" : "{\"s\":1,\"c\":\"lLOMlp1dGfdzJlVQ7f2myJ2dWi6hUyeZjXqfd6M4mHdRgjOAXptAw4vZvtAtB4NT2eFHJ7azjaT0cHDztdNbEi8JmAjBQpn0BYMnIoM0AbF03+iYJY2pKzFmofIPY6K2v41tCatrxHWeOGSJHU26apqYmn8EOebeDX5pbUkTwyi9EsRWl1HzULiJPNmiJ65DhJDgpLnk6NfFNeMQdksf3WssjXKVLX7C8txGxCXvp2K1UZujnkNOODBH55YHr6v5lm2u6vRSF1HXflpnDuzAmkaApkAbbgXt1WiGXIil5de9ywuOck+Y4bgNeVkKveRvDfVbBCHLNh+wGlRYG6Ocd00VTgiv0e84HLyRgMiVABKxx+qUOFdLAUikUM0yx3o8oIxIrsQoC0jyHuPJlorFk/ITTOprKX/yyyECyvie/NKor6iw17IVll/sNaK5B1GUkOjf0Bi8nW5aisVN0mLx609mj4qTg7MnJ1MKxOFCQk1vzP4Q0U1hTMMpsymjVnVhTGWzM5I00RROgeLfmUTPFf+GL/p1Prcv41ICsO35HCNQWyR7Sp+77cZRfujqneHRjt0cVd8cPm/dc7liiukUv9g29Oq6oJ+8PRpklE3gmzK3O8nltqwZickvfGo9cbWJ05dajyQu1ngvV57WMbzvKKF3FXp1HsyxKpAPmPOJ3tv63qzuWITZ7MOldoAUpzV97LOu2ar/IDe5wYMrx58XgqJXsuGmirowG33taRL2WzGfJPsdEOAG7iBK0ZHuegEJCb6l2Q==\"}",
+        "sequence" : 1,
+        "requestPlaintext" : "{\"type\":\"candidates\",\"scheme\":\"https\",\"host\":\"forum.example\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a2263616e64696461746573222c227661756c74223a22776f726b222c2263616e64696461746573223a5b7b22726566223a2249737637384342666974775a512d635f50444d324b41222c227469746c65223a22466f72756d222c22757365726e616d65223a226b696d222c226d617463686564486f7374223a22666f72756d2e6578616d706c65222c226d61746368223a226578616374222c22726570726f6d7074223a66616c73652c22686173546f7470223a66616c73652c226865616c7468223a5b227765616b222c22726575736564225d7d2c7b22726566223a22416b474d7944466256764c574253506b52502d465041222c227469746c65223a22466f72756d20286f6c64206163636f756e7429222c22757365726e616d65223a226b696d2e6f6c64222c226d617463686564486f7374223a22666f72756d2e6578616d706c65222c226d61746368223a226578616374222c22726570726f6d7074223a66616c73652c22686173546f7470223a66616c73652c226865616c7468223a5b227765616b222c22726575736564225d7d2c7b22726566223a22324b7a434d46766e476b706369316b31547150376251222c227469746c65223a22466f72756d2061646d696e222c22757365726e616d65223a22726f6f74222c226d617463686564486f7374223a22666f72756d2e6578616d706c65222c226d61746368223a226578616374222c22726570726f6d7074223a747275652c22686173546f7470223a66616c73657d5d7d",
+        "answerText" : "{\"type\":\"candidates\",\"vault\":\"work\",\"candidates\":[{\"ref\":\"Isv78CBfitwZQ-c_PDM2KA\",\"title\":\"Forum\",\"username\":\"kim\",\"matchedHost\":\"forum.example\",\"match\":\"exact\",\"reprompt\":false,\"hasTotp\":false,\"health\":[\"weak\",\"reused\"]},{\"ref\":\"AkGMyDFbVvLWBSPkRP-FPA\",\"title\":\"Forum (old account)\",\"username\":\"kim.old\",\"matchedHost\":\"forum.example\",\"match\":\"exact\",\"reprompt\":false,\"hasTotp\":false,\"health\":[\"weak\",\"reused\"]},{\"ref\":\"2KzCMFvnGkpci1k1TqP7bQ\",\"title\":\"Forum admin\",\"username\":\"root\",\"matchedHost\":\"forum.example\",\"match\":\"exact\",\"reprompt\":true,\"hasTotp\":false}]}"
+      },
+      {
+        "name" : "health.show",
+        "appRandom" : [
+          "9917ef6259c68dfb"
+        ],
+        "request" : "{\"s\":2,\"c\":\"7910uJDC93JUejsVOg3N/BIPnaxBRFPsD2xPLjLjlYspxOQUmZDWLYSRc1VQ2P+TsBNB5W1SOpkMan7lKRUnmHMMLIR5/bmq6FUnDs/StGcWvg8dDXarK3vH96j7kO/kUGehdQxZUfk2YqMf/qWwJhr+MF2twUOW\"}",
+        "answer" : "{\"s\":2,\"c\":\"HwHIJc4uL4/o9CVjiYPWjLynB7Jyqgv3UCso+RQ=\"}",
+        "sequence" : 2,
+        "requestPlaintext" : "{\"type\":\"health.show\",\"ref\":\"Isv78CBfitwZQ-c_PDM2KA\",\"scheme\":\"https\",\"host\":\"forum.example\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a226f6b227d",
+        "answerText" : "{\"type\":\"ok\"}"
+      },
+      {
+        "name" : "health.show (a field beyond the ref and origin)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":3,\"c\":\"SrLSuAkhNk3xRXWSmK5OfQP+zJ/drGHS4USp7Q63vzTbJ4pEFWidNK2n5ECZysqboo/50aGVDQsM5qA3Huh7FeFdY9x58C3af8zcBjvPb8or+cJMldKxRF9hQY5Li3IMQErI3aoelW9UVjcbM+BLaY2fp2++eQQQvK4n9ooHcSJtQAizE11cow==\"}",
+        "answer" : "{\"s\":3,\"c\":\"fdLBVM6szAkJ9GCzr5RY1tBehgLbHG5NWHOOeoRflG/L296yAygkK7mXM4dcAGESCFJrDxh6\"}",
+        "sequence" : 3,
+        "requestPlaintext" : "{\"type\":\"health.show\",\"ref\":\"Isv78CBfitwZQ-c_PDM2KA\",\"scheme\":\"https\",\"host\":\"forum.example\",\"port\":443,\"entry\":\"Forum\"}",
+        "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a224241445f52455155455354227d",
+        "answerText" : "{\"type\":\"error\",\"error\":\"BAD_REQUEST\"}"
+      },
+      {
+        "name" : "health.show (a ref the app never gave)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":4,\"c\":\"Fgd6m5el5Q1OhM1O1M4drWpjY+cyNycIJ6iIhW+310isiO4QVhYxdVMhQkPRNYJSJ2j8el7oXCQ0V89d+LIR4rOInu7Hq24QUOzvNXTEWsR3GqxiaftwAgcaXGzB3wc/JboC3pEadvLnAU8QyNlT7NEafgB9dCYj\"}",
+        "answer" : "{\"s\":4,\"c\":\"0pVA5ZEn/JIUitkGjO8y5SWaDgmbqraO/61zHmZTBaiXylxwHedHuHBMiZf3J4OBjb3yTg==\"}",
+        "sequence" : 4,
+        "requestPlaintext" : "{\"type\":\"health.show\",\"ref\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"scheme\":\"https\",\"host\":\"forum.example\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a224e4f545f464f554e44227d",
+        "answerText" : "{\"type\":\"error\",\"error\":\"NOT_FOUND\"}"
       }
     ]
   }
