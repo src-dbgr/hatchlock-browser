@@ -375,6 +375,27 @@
   "entry_picked": {
     "message": "Chosen in Hatchlock"
   },
+  "health_label": {
+    "message": "Password health"
+  },
+  "health_weak": {
+    "message": "Weak password"
+  },
+  "health_reused": {
+    "message": "Used elsewhere"
+  },
+  "health_old": {
+    "message": "Over a year old"
+  },
+  "health_breached": {
+    "message": "Found in a leak"
+  },
+  "action_openHealth": {
+    "message": "Open in Hatchlock"
+  },
+  "notice_healthShown": {
+    "message": "Hatchlock opened its password health check at this login."
+  },
   "confirm_fill": {
     "message": "Fill the login of $FROM$ into $TO$?",
     "placeholders": {

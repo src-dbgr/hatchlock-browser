@@ -14,6 +14,8 @@ export interface FakeLogin {
   host: string;
   reprompt?: boolean;
   totp?: string;
+  /** The `health` of its candidate, as given (any value, to test malformed ones); absent when undefined. */
+  health?: unknown;
 }
 
 export interface FakeInstance {
@@ -28,6 +30,8 @@ export interface FakeInstance {
   lookalikes?: Record<string, unknown>;
   /** Answers every `copy` of a password or a code with this error (RATE_LIMITED, CONFIRM_IN_APP …). */
   copyError?: string;
+  /** Answers every `health.show` with this error (RATE_LIMITED …). */
+  healthError?: string;
   /** Answers every `pick` with this error (PICK_BUSY, LOOKALIKE …). */
   pickError?: string;
   /** Answers nothing (a hung instance). */
@@ -236,7 +240,8 @@ class AppConnection {
           const ref = randomBytes(16).toString('base64url');
           session.refs.set(ref, { login, origin });
           return { ref, title: login.title, username: login.username, matchedHost: login.matchedHost,
-            match: login.match, reprompt: login.reprompt === true, hasTotp: login.totp !== undefined };
+            match: login.match, reprompt: login.reprompt === true, hasTotp: login.totp !== undefined,
+            ...(login.health === undefined ? {} : { health: login.health }) };
         });
         const lookalike = this.instance.lookalikes?.[String(request.host)];
         return this.seal(json({ type: 'candidates', vault: this.instance.vault, candidates,
@@ -333,6 +338,14 @@ class AppConnection {
         if (Object.keys(request).length !== 4) return this.seal(json(err('BAD_REQUEST')));
         if (this.instance.pickError !== undefined) return this.seal(json(err(this.instance.pickError)));
         return this.seal(json({ type: 'pick.pending', expires: '2026-12-10T10:02:00Z' }));
+      case 'health.show': {
+        if (Object.keys(request).length !== 5) return this.seal(json(err('BAD_REQUEST')));
+        const ref = session.refs.get(String(request.ref));
+        if (ref === undefined || ref.origin !== origin) return this.seal(json(err('NOT_FOUND')));
+        if (this.instance.healthError !== undefined) return this.seal(json(err(this.instance.healthError)));
+        this.app.log.push(`app:health:${ref.login.title}`);
+        return this.seal(json({ type: 'ok' }));
+      }
       default:
         return this.seal(json(err('BAD_REQUEST')));
     }

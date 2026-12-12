@@ -24,7 +24,18 @@ export interface CandidateView {
   readonly match: 'exact' | 'site' | 'picked';
   readonly reprompt: boolean;
   readonly hasTotp: boolean;
+  /**
+   * The app's password check of this login (API.md "Browser bridge"): flags only, in this order, empty for none and
+   * always for a re-prompt login. Never a password, a hash, a score or a count of other entries.
+   */
+  readonly health: readonly HealthFlag[];
 }
+
+/** What the app's password check found: weak, shared with another entry, set over a year ago, in a leak list. */
+export type HealthFlag = 'weak' | 'reused' | 'old' | 'breached';
+
+/** Every flag, in the order the app sends and the popup shows them. */
+export const HEALTH_FLAGS: readonly HealthFlag[] = ['weak', 'reused', 'old', 'breached'];
 
 export interface VaultView {
   readonly instance: string;
@@ -141,7 +152,9 @@ export type Request =
   | { readonly type: 'write-confirm'; readonly instance: string; readonly token: string }
   | { readonly type: 'write-cancel'; readonly instance: string; readonly token: string }
   /** *Search in Hatchlock*: the app shows a picker for the page; only the origin goes, never a query. */
-  | { readonly type: 'pick'; readonly instance: string };
+  | { readonly type: 'pick'; readonly instance: string }
+  /** *Open in Hatchlock*: the app shows its password check at this login (nothing comes back but "opened"). */
+  | { readonly type: 'open-health'; readonly instance: string; readonly ref: string };
 
 /**
  * What a request did. `code` names a failure: a protocol error (CONFIRM_IN_APP, REPROMPT, RATE_LIMITED …), a fill
@@ -149,7 +162,7 @@ export type Request =
  */
 export type Outcome =
   | { readonly kind: 'done'; readonly what: 'filled' | 'started' | 'opened' | 'disconnected' | 'forgotten'
-    | 'created' | 'updated' | 'cancelled' | 'picking';
+    | 'created' | 'updated' | 'cancelled' | 'picking' | 'health-shown';
     /** Only for a filled login, with *Copy the one-time code after filling a login* on and an entry with a code. */
     readonly code?: CodeAfterFill }
   /**
@@ -170,7 +183,7 @@ export interface Response {
 
 const TYPES = new Set(['view', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel', 'fill', 'fill-code',
   'copy', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel',
-  'pick']);
+  'pick', 'open-health']);
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 /** The longest username the app saves (UTF-16 code units). */
@@ -215,6 +228,7 @@ export function parseRequest(value: unknown): Request | null {
       return isString(m.instance, 16) && isString(m.ref, 64) && typeof m.confirmed === 'boolean'
         ? { type: 'fill', instance: m.instance, ref: m.ref, confirmed: m.confirmed } : null;
     case 'fill-code':
+    case 'open-health':
       return isString(m.instance, 16) && isString(m.ref, 64) ? { type: m.type, instance: m.instance, ref: m.ref } : null;
     case 'copy':
       return isString(m.instance, 16) && isString(m.ref, 64) && typeof m.what === 'string' && COPY_WHAT.has(m.what)

@@ -365,6 +365,27 @@
   "entry_picked": {
     "message": "In Hatchlock gewählt"
   },
+  "health_label": {
+    "message": "Passwortprüfung"
+  },
+  "health_weak": {
+    "message": "Schwaches Passwort"
+  },
+  "health_reused": {
+    "message": "Auch anderswo verwendet"
+  },
+  "health_old": {
+    "message": "Älter als ein Jahr"
+  },
+  "health_breached": {
+    "message": "In einem Datenleck gefunden"
+  },
+  "action_openHealth": {
+    "message": "In Hatchlock öffnen"
+  },
+  "notice_healthShown": {
+    "message": "Hatchlock hat «Passwörter prüfen» bei diesem Login geöffnet."
+  },
   "confirm_fill": {
     "message": "Das Login von $FROM$ in $TO$ ausfüllen?",
     "placeholders": {

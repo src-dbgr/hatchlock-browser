@@ -9,7 +9,7 @@ import { t, type MessageKey } from '../shared/i18n';
 import { displayHost } from '../shared/idn';
 import {
   GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer,
-  type CopyWhat, type GenerateOptions,
+  type CopyWhat, type GenerateOptions, type HealthFlag,
   type LookalikeView,
   type Outcome, type ProposalView, type Request, type Response, type VaultView, type View,
 } from '../shared/messages';
@@ -56,6 +56,14 @@ const COPIED_TEXT: Readonly<Record<CopyWhat, MessageKey>> = {
 };
 
 /** The text of each code whose message is fixed. */
+/** The badge of each flag of the app's password check: a text, never a color alone. */
+const HEALTH_TEXT: Readonly<Record<HealthFlag, MessageKey>> = {
+  weak: 'health_weak',
+  reused: 'health_reused',
+  old: 'health_old',
+  breached: 'health_breached',
+};
+
 const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   CONFIRM_IN_APP: 'err_confirmInApp',
   REPROMPT: 'err_reprompt',
@@ -362,6 +370,8 @@ export class Popup {
             return info('notice_updated');
           case 'picking':
             return info('notice_picking');
+          case 'health-shown':
+            return info('notice_healthShown');
           default:
             return null;
         }
@@ -1071,6 +1081,9 @@ export class Popup {
     if (c.reprompt) {
       li.append(el('span', t('entry_protected'), 'badge'));
     }
+    if (c.health.length > 0 && !c.reprompt) {
+      li.append(this.health(c, id, describedBy));
+    }
     if (this.confirming?.candidate === c) {
       const action = this.confirming.action;
       const texts = CONFIRM[action];
@@ -1130,6 +1143,25 @@ export class Popup {
     }
     li.append(actions);
     return li;
+  }
+
+  /**
+   * The app's password check of a login: a labelled list of text badges and *Open in Hatchlock*, which opens the
+   * app's check at this login (only the ref goes; the app shows the details, the popup never gets more than flags).
+   */
+  private health(c: CandidateView, id: string, describedBy: string): HTMLElement {
+    const box = el('div', undefined, 'health');
+    const list = el('ul', undefined, 'health-flags');
+    list.id = `${id}-health`;
+    list.setAttribute('aria-label', t('health_label'));
+    for (const flag of c.health) {
+      list.append(el('li', t(HEALTH_TEXT[flag]), 'badge badge-health'));
+    }
+    const open = button(t('action_openHealth'), () => void this.run({ type: 'open-health', instance: c.instance,
+      ref: c.ref }), 'link', 'open-health');
+    open.setAttribute('aria-describedby', `${describedBy} ${list.id}`);
+    box.append(list, open);
+    return box;
   }
 
   private footer(root: HTMLElement): void {

@@ -158,6 +158,8 @@ export class Controller {
         return { outcome: await this.cancelWrite(request.instance, request.token) };
       case 'pick':
         return { outcome: await this.pick(request.instance) };
+      case 'open-health':
+        return { outcome: await this.openHealth(request.instance, request.ref) };
     }
   }
 
@@ -656,6 +658,24 @@ export class Controller {
       const code = codeOf(e);
       // the app answers a bare LOOKALIKE here; the popup's own warning names the site
       return { kind: 'failed', code: code === 'LOOKALIKE' ? PICK_LOOKALIKE : code };
+    }
+  }
+
+  /**
+   * *Open in Hatchlock* beside a login's password check badges: the app opens its window with the password check at
+   * that login. Only for a candidate of the last view that has a flag, on the same page; only its ref and the page's
+   * origin go, and nothing comes back but `ok`.
+   */
+  private async openHealth(instance: string, ref: string): Promise<Outcome> {
+    try {
+      const { current, candidate, session } = await this.chosen(instance, ref);
+      if (candidate.health.length === 0) {
+        throw new BridgeFailure('NOT_FOUND');
+      }
+      await this.bridge.showHealth(session, ref, current.page);
+      return { kind: 'done', what: 'health-shown' };
+    } catch (e) {
+      return { kind: 'failed', code: codeOf(e) };
     }
   }
 
