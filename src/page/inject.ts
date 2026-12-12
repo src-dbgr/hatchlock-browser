@@ -321,11 +321,20 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
     if (marked.length > 0) {
       fresh = marked;
     } else {
-      const notCurrent = passwords.filter((el) => !tokens(el).includes('current-password'));
+      const nameAndId = (el: HTMLInputElement): string => `${String(nameOf.call(el))} ${String(idOf.call(el))}`;
+      // a field named as the current password (old, current, cur, existing) is never a new one
+      const old = (el: HTMLInputElement): boolean => /old|current|(^|[^a-z])cur([^a-z]|$)|existing|prev/i
+        .test(nameAndId(el));
       const named = (el: HTMLInputElement): boolean =>
-        /new|confirm|regist|sign.?up|create|repeat|retype|verif/i.test(`${String(nameOf.call(el))} ${String(idOf.call(el))}`);
-      fresh = notCurrent.length === 2 ? notCurrent : notCurrent.length === 3 ? notCurrent.slice(1)
-        : notCurrent.length === 1 && named(notCurrent[0]!) ? notCurrent : [];
+        /new|confirm|regist|sign.?up|create|repeat|retype|verif|again/i.test(nameAndId(el));
+      const notCurrent = passwords.filter((el) => !tokens(el).includes('current-password') && !old(el));
+      // two fields without hints count as a password and its confirmation only if one is named so (a login form
+      // with two password fields is not a sign-up); three are current, new and confirmation
+      fresh = notCurrent.length === 2 && notCurrent.some(named) ? notCurrent
+        : notCurrent.length === 3 ? notCurrent.slice(1)
+          // a single field only if named as a new password (a confirmation alone is not one)
+          : notCurrent.length === 1 && /new|regist|sign.?up|create/i.test(nameAndId(notCurrent[0]!)) ? notCurrent
+            : [];
     }
     if (mode === 'new') {
       // a new-password field that is hidden or covered: nothing is filled (not even the visible one)

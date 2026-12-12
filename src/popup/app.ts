@@ -305,8 +305,6 @@ export class Popup {
             return info('notice_created');
           case 'updated':
             return info('notice_updated');
-          case 'unchanged':
-            return info('notice_unchanged');
           default:
             return null;
         }

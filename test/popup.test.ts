@@ -446,9 +446,9 @@ describe('save and generate', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save this login' }));
     await screen.findByText('Save the new password into “Example <b>” (ann) on example.com?');
     expect(document.querySelector('b')).toBeNull();
-    expect(screen.getByText(/stays in Hatchlock as previous password/)).toBeTruthy();
+    expect(screen.getByText(/stays in Hatchlock as the newest previous password \(Hatchlock keeps 5\)/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-    await screen.findByText('The new password is saved in Hatchlock. The old one is kept as previous password.');
+    await screen.findByText('The new password is saved in Hatchlock. The old one is now the newest previous password.');
     expect(screen.queryByRole('button', { name: 'Confirm' })).toBeNull();
   });
 

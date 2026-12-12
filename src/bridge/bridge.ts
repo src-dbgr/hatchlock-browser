@@ -120,7 +120,8 @@ export function parseProposal(instance: string, message: Message, kind: 'save' |
   return { instance, token, kind, action: message.action, title, username, host, lookalike };
 }
 
-export type SaveResult = 'created' | 'updated' | 'unchanged';
+/** What the app did with a save; an unchanged password is answered `updated` (the app shows it as unchanged). */
+export type SaveResult = 'created' | 'updated';
 
 export class Bridge {
   private relay: RelayPort | null = null;
@@ -395,7 +396,7 @@ export class Bridge {
       host: page.host, port: page.port }));
     throwIfError(message);
     const action = message.action;
-    if (message.type !== 'saved' || (action !== 'created' && action !== 'updated' && action !== 'unchanged')) {
+    if (message.type !== 'saved' || (action !== 'created' && action !== 'updated')) {
       session.end();
       throw new BridgeFailure(PROTOCOL);
     }

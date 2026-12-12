@@ -120,7 +120,7 @@ export type Request =
  */
 export type Outcome =
   | { readonly kind: 'done'; readonly what: 'filled' | 'copied' | 'started' | 'opened' | 'disconnected' | 'forgotten'
-    | 'created' | 'updated' | 'unchanged' | 'cancelled' }
+    | 'created' | 'updated' | 'cancelled' }
   | { readonly kind: 'proposal'; readonly proposal: ProposalView }
   /** The page has a new-password field: the generate form, with the username of a visible field as a suggestion. */
   | { readonly kind: 'generate-form'; readonly username: string }

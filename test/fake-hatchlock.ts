@@ -284,7 +284,9 @@ class AppConnection {
               matchedHost: p.host, match: 'exact' });
           }
           this.app.log.push(`app:${action}`);
-          return this.seal(json({ type: 'saved', action, title: p.target?.title ?? p.host }));
+          // as the app: an unchanged password is answered as updated (no equality oracle)
+          return this.seal(json({ type: 'saved', action: action === 'created' ? 'created' : 'updated',
+            title: p.target?.title ?? p.host }));
         }
         const generated = `generated-${randomBytes(6).toString('hex')}`;
         if (p.target !== undefined) {

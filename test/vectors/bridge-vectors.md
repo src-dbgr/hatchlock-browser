@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `69853887d7c382226f5637be8a9e1c1107d2bf196829ca77478c8f3d8c311b65`
+SHA-256: `c09c983d4a5fcae46211ee1effcc74407525f59a080c18d02e89e12c2671ffb6`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -84,7 +84,8 @@ binary request frame; `answerText` is the JSON answer. A step may name an `appAc
 the app before its request: `grantWrite` (the user turns on "may save logins" for the pairing) or
 `advance3s` (3 seconds pass, beyond the interval between writes); 31 seconds pass before `hello`. The
 steps: a `save` refused without the write scope (`NO_WRITE`), a new login proposed and confirmed, an
-update of the saved `github.com` login proposed and confirmed, a `generate` proposal that is cancelled
+update of the saved `github.com` login proposed and confirmed, the saved password of another login saved
+again (answered `updated`: the browser never learns that it was the same), a `generate` proposal that is cancelled
 and then no longer confirmable (`NOT_FOUND`), a username with a placeholder (`INVALID_VALUE`) and a save
 on a page that imitates `github.com` (`LOOKALIKE`, naming it). The new password of a confirmed
 `generate` comes from the vault's own random source and is therefore not part of the vectors; it is a

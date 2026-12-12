@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Bridge, parseCandidates, type Connection } from '../src/bridge/bridge';
 import { importPairingKey } from '../src/bridge/crypto';
 import { parseSecretFrame, secretFrame } from '../src/bridge/frames';
@@ -433,7 +433,13 @@ describe('one relay for the browser profile', () => {
     const b = bridge.session(B)!;
     app.instances.get(B)!.silent = true; // B's request waits for its answer
     const fromB = code(bridge.candidates(b, PAGE));
-    await settle();
+    // B's sealed request must be on its way before A's answer is misrouted to it (else B asked nothing yet, and
+    // the answer ends B's channel as one nobody asked for): wait for the message itself, not for a number of ticks
+    const port = app.portOf(B)!;
+    await vi.waitFor(() => {
+      expect(port.sent.some((m) => m.instance === B && typeof m.message === 'object' && m.message !== null
+        && 's' in m.message)).toBe(true);
+    });
     app.misrouteNext = { from: A, to: B };
     const fromA = code(bridge.candidates(a, PAGE));
     // B takes A's sealed answer as its own: it does not open under B's key (I is in the key derivation)

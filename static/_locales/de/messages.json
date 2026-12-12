@@ -515,10 +515,7 @@
     "message": "Das Login ist in Hatchlock gespeichert."
   },
   "notice_updated": {
-    "message": "Das neue Passwort ist in Hatchlock gespeichert. Das alte bleibt als früheres Passwort erhalten."
-  },
-  "notice_unchanged": {
-    "message": "Dieses Passwort ist bereits in Hatchlock gespeichert."
+    "message": "Das neue Passwort ist in Hatchlock gespeichert. Das alte ist jetzt das jüngste frühere Passwort."
   },
   "write_heading": {
     "message": "Speichern oder erzeugen"
@@ -595,7 +592,7 @@
     }
   },
   "proposal_previousKept": {
-    "message": "Das bisherige Passwort bleibt in Hatchlock als früheres Passwort erhalten."
+    "message": "Das bisherige Passwort bleibt in Hatchlock als jüngstes früheres Passwort erhalten (Hatchlock bewahrt 5 auf)."
   },
   "proposal_noUsername": {
     "message": "ohne Benutzernamen"

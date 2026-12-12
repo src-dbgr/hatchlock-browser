@@ -505,12 +505,36 @@ describe('new: the new-password fields of a sign-up or change form', () => {
 
   it('finds a password and its confirmation without autocomplete, and leaves the current password alone', async () => {
     document.body.innerHTML = `<form><input id="cur" type="password" autocomplete="current-password">
-      <input id="n" type="password"><input id="r" type="password"></form>`;
+      <input id="n" type="password" name="password"><input id="r" type="password" name="confirm_password"></form>`;
     layoutInputs();
     byId('cur').value = 'old';
     expect((await fillPage(ORIGIN, 'new', true, '', 'generated-2')).ok).toBe(true);
     expect(byId('cur').value).toBe('old');
     expect([byId('n').value, byId('r').value]).toEqual(['generated-2', 'generated-2']);
+  });
+
+  it('two password fields without hints: only a password and a confirmation named so, never an old one', async () => {
+    const two = (a: string, b: string) => `<form><input id="a" type="password" name="${a}">
+      <input id="b" type="password" name="${b}"></form>`;
+    for (const [a, b, ok] of [['password', 'password_confirmation', true], ['pass', 'repeat', true],
+      ['password', 'password2', false], ['old_password', 'new_password', false], ['cur', 'confirm', false],
+      ['current', 'password', false]] as const) {
+      document.body.innerHTML = two(a, b);
+      rects.clear();
+      stack = [];
+      layoutInputs();
+      const result = await fillPage(ORIGIN, 'new', false, '', '');
+      if (ok) {
+        expect(result.ok, `${a}/${b}`).toBe(true);
+      } else if (a === 'old_password') {
+        // the old one is left out; the new one alone is named so: only it is filled
+        expect(result.ok, `${a}/${b}`).toBe(true);
+        expect((await fillPage(ORIGIN, 'new', true, '', 'g')).ok).toBe(true);
+        expect([byId('a').value, byId('b').value]).toEqual(['', 'g']);
+      } else {
+        expect(result, `${a}/${b}`).toEqual({ ok: false, reason: 'NO_NEW_PASSWORD_FIELD' });
+      }
+    }
   });
 
   it('refuses a login form (no new password field) and a hidden one', async () => {

@@ -555,6 +555,10 @@ describe('saving and generating', () => {
     const update = await bridge.save(session, PAGE, 'octo', bytes('new-github-password'));
     expect(update).toMatchObject({ action: 'update', title: 'GitHub' });
     expect(await bridge.confirmSave(session, PAGE, update.token)).toBe('updated');
+    const SHOP = page('accounts.shop.example');
+    const same = await bridge.save(session, SHOP, 'joe', bytes('shop-password'));
+    expect(same).toMatchObject({ action: 'update', title: 'Shop' });
+    expect(await bridge.confirmSave(session, SHOP, same.token)).toBe('updated'); // the same password: no oracle
     const SIGNUP = page('signup.example');
     const generate = await bridge.generate(session, SIGNUP, 'ann', { mode: 'characters', length: 20, classes: 'ld' });
     expect(generate).toMatchObject({ kind: 'generate', action: 'create', title: 'signup.example' });

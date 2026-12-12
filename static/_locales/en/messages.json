@@ -528,10 +528,7 @@
     "message": "The login is saved in Hatchlock."
   },
   "notice_updated": {
-    "message": "The new password is saved in Hatchlock. The old one is kept as previous password."
-  },
-  "notice_unchanged": {
-    "message": "This password is already saved in Hatchlock."
+    "message": "The new password is saved in Hatchlock. The old one is now the newest previous password."
   },
   "write_heading": {
     "message": "Save or generate"
@@ -608,7 +605,7 @@
     }
   },
   "proposal_previousKept": {
-    "message": "The current password stays in Hatchlock as previous password."
+    "message": "The current password stays in Hatchlock as the newest previous password (Hatchlock keeps 5)."
   },
   "proposal_noUsername": {
     "message": "no username"
