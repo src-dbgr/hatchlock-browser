@@ -8,7 +8,8 @@
 import { t, type MessageKey } from '../shared/i18n';
 import { displayHost } from '../shared/idn';
 import {
-  GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type CopyWhat, type GenerateOptions,
+  GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer,
+  type CopyWhat, type GenerateOptions,
   type LookalikeView,
   type Outcome, type ProposalView, type Request, type Response, type VaultView, type View,
 } from '../shared/messages';
@@ -306,7 +307,16 @@ export class Popup {
     }
     if (outcome !== undefined) {
       if (outcome.kind === 'done' && outcome.what === 'filled') {
-        this.options.close();
+        if (outcome.code === undefined) {
+          this.options.close();
+          return;
+        }
+        // the code after the fill: the popup stays open to say whether the app copied it, and for how long
+        this.setNotice(this.codeAfterFillNotice(outcome.code));
+        if (outcome.code.copied) {
+          this.startCountdown(outcome.code.remaining);
+        }
+        this.render();
         return;
       }
       this.setNotice(this.noticeOf(outcome));
@@ -317,6 +327,16 @@ export class Popup {
       }
     }
     this.render();
+  }
+
+  /** What the popup says after a fill with *Copy the one-time code after filling a login* on. */
+  private codeAfterFillNotice(code: CodeAfterFill): Notice {
+    if (code.copied) {
+      return { text: t('notice_filledCodeCopied'), action: null, urgent: false };
+    }
+    return { text: t('notice_filledCodeNotCopied', { reason: messageOf(code.code) }),
+      action: OPEN_APP.has(code.code) ? 'open-app' : OPEN_SETTINGS.has(code.code) ? 'settings' : null,
+      urgent: true };
   }
 
   private noticeOf(outcome: Outcome): Notice | null {
@@ -719,6 +739,9 @@ export class Popup {
     if (page.scheme === 'http') {
       root.append(el('p', t('ready_http'), 'warning'));
     }
+    if (view.codeOffer !== undefined) {
+      this.codeOffer(root, view.codeOffer, view.vaults);
+    }
     const any = view.vaults.some((v) => v.candidates.length > 0);
     const lookalikes = any ? [] : lookalikesOf(view.vaults);
     for (const lookalike of lookalikes) {
@@ -757,6 +780,28 @@ export class Popup {
     if (view.vaults.length > 0) {
       this.writes(root, view.vaults, page.host);
     }
+  }
+
+  /**
+   * The login just filled on this tab, first, on a page that asks for its one-time code: *Fill code* at once,
+   * without choosing it again (guarded like every fill). Only an offer: nothing is filled without this click.
+   */
+  private codeOffer(root: HTMLElement, offer: CodeOffer, vaults: readonly VaultView[]): void {
+    const c = vaults.flatMap((v) => v.candidates).find((x) => x.instance === offer.instance && x.ref === offer.ref);
+    if (c === undefined) {
+      return;
+    }
+    const section = el('section', undefined, 'code-offer');
+    section.setAttribute('aria-labelledby', 'code-offer-heading');
+    section.dataset.key = `offer:${c.instance}:${c.ref}`;
+    const heading = el('h2', t('offer_heading'), 'subheading');
+    heading.id = 'code-offer-heading';
+    const text = el('p', c.username === '' ? t('offer_text', { title: c.title === '' ? t('entry_noTitle') : c.title })
+      : t('offer_textUser', { title: c.title === '' ? t('entry_noTitle') : c.title, username: c.username }));
+    text.id = 'code-offer-text';
+    section.append(heading, text, this.guardedButton(t('action_fillCode'), () => void this.run({ type: 'fill-code',
+      instance: c.instance, ref: c.ref }), 'primary', 'offer-fill-code', text.id));
+    root.append(section);
   }
 
   /**

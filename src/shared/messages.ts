@@ -74,6 +74,23 @@ export type CopyWhat = 'username' | 'password' | 'totp';
 
 const COPY_WHAT: ReadonlySet<string> = new Set(['username', 'password', 'totp']);
 
+/**
+ * The login just filled on this tab (same origin, within minutes, same session) whose entry has a one-time code,
+ * offered first on a page with a one-time-code field: *Fill code* without choosing it again. An offer only.
+ */
+export interface CodeOffer {
+  readonly instance: string;
+  readonly ref: string;
+}
+
+/**
+ * The one-time code after a fill, with *Copy the one-time code after filling a login* on: the app copied it (its
+ * period and the seconds it is still valid, never the code), or why it did not (a failure code).
+ */
+export type CodeAfterFill =
+  | { readonly copied: true; readonly period: number; readonly remaining: number }
+  | { readonly copied: false; readonly code: string };
+
 /** Why the page gets no candidates. */
 export type PageProblem = 'unsupported' | 'origin-mismatch';
 
@@ -98,6 +115,8 @@ export type View =
     readonly noAccess: number;
     /** A lookup that needs a confirmation in the app, or that was refused (CONFIRM_IN_APP, RATE_LIMITED …). */
     readonly lookupProblem: string | null;
+    /** The login just filled on this tab, offered first for its code: only on a page with a one-time-code field. */
+    readonly codeOffer?: CodeOffer;
   }
   | { readonly kind: 'error'; readonly code: string };
 
@@ -130,7 +149,9 @@ export type Request =
  */
 export type Outcome =
   | { readonly kind: 'done'; readonly what: 'filled' | 'started' | 'opened' | 'disconnected' | 'forgotten'
-    | 'created' | 'updated' | 'cancelled' | 'picking' }
+    | 'created' | 'updated' | 'cancelled' | 'picking';
+    /** Only for a filled login, with *Copy the one-time code after filling a login* on and an entry with a code. */
+    readonly code?: CodeAfterFill }
   /**
    * The app copied a value to the system clipboard (it clears it after 20 s). For a code, its period and the whole
    * seconds it is still valid, never the code; nothing here is ever a value.

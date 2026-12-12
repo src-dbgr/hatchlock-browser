@@ -45,12 +45,12 @@ interface SwitchText {
 const NOW: readonly SwitchText[] = [
   { name: 'fillLogins', label: 'switch_fillLogins', hint: 'switch_fillLoginsHint' },
   { name: 'fillCodes', label: 'switch_fillCodes', hint: 'switch_fillCodesHint' },
+  { name: 'copyCodeAfterFill', label: 'switch_copyCodeAfterFill', hint: 'switch_copyCodeAfterFillHint' },
 ];
 
 const INLINE: SwitchText = { name: 'inlineMenu', label: 'switch_inlineMenu', hint: 'switch_inlineMenuHint' };
 
 const LATER: readonly SwitchText[] = [
-  { name: 'copyCodeAfterFill', label: 'switch_copyCodeAfterFill', hint: 'switch_copyCodeAfterFillHint' },
   { name: 'cards', label: 'switch_cards', hint: 'switch_cardsHint' },
   { name: 'identities', label: 'switch_identities', hint: 'switch_identitiesHint' },
 ];

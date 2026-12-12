@@ -8,11 +8,12 @@ import type { Bridge, Connection } from '../bridge/bridge';
 import { BridgeFailure, HOST_EXITED, NO_HOST, PROTOCOL } from '../bridge/relay';
 import type { FillMode, FillResult } from '../page/inject';
 import {
-  MAX_USERNAME, type CandidateView, type CopyWhat, type GenerateOptions, type Outcome, type PageInfo, type PageProblem,
+  MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer, type CopyWhat, type GenerateOptions, type Outcome, type PageInfo, type PageProblem,
   type ProposalView, type Request, type Response, type VaultView, type View,
 } from '../shared/messages';
 import { pageOf, type BrowserName } from '../shared/origin';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
+import { RecentFills } from './recent';
 
 /** The refusals of the settings' switches (options page): nothing is asked of the app or the page. */
 export const FILL_LOGINS_OFF = 'FILL_LOGINS_OFF';
@@ -55,6 +56,12 @@ interface Current {
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const encoder = new TextEncoder();
 
+/**
+ * The app releases at most one secret a second (API.md "Budgets"): the copy of the code after a fill waits this long
+ * after the fill's password, so that it is not refused as RATE_LIMITED.
+ */
+export const SECRET_SPACING_MS = 1100;
+
 /** The login was saved in Hatchlock, but its new password could not be filled into the page. */
 export const GENERATED_NOT_FILLED = 'GENERATED_NOT_FILLED';
 
@@ -83,10 +90,16 @@ export class Controller {
   /**
    * @param settings reads the current settings; called for every fill, so a switch changed on the options page
    *   applies to the next click
+   * @param recent the logins just filled, per tab, shared by every UI's controller (offered for their code)
+   * @param sleep waits (the spacing of secrets before the copy of the code after a fill)
    */
   constructor(private readonly bridge: Bridge, private readonly tabs: TabsApi, private readonly injector: Injector,
     private readonly browser: BrowserName,
-    private readonly settings: () => Promise<Settings> = () => Promise.resolve(DEFAULT_SETTINGS)) {
+    private readonly settings: () => Promise<Settings> = () => Promise.resolve(DEFAULT_SETTINGS),
+    private readonly recent: RecentFills = new RecentFills(),
+    private readonly sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    })) {
   }
 
   async handle(request: Request): Promise<Response> {
@@ -124,11 +137,13 @@ export class Controller {
         return { outcome: await this.copy(request.instance, request.ref, request.what, request.confirmed) };
       case 'disconnect': {
         this.current = null;
+        this.recent.clear();
         const told = await this.bridge.disconnect();
         return { outcome: told ? { kind: 'done', what: 'disconnected' } : { kind: 'disconnected-locally' } };
       }
       case 'forget':
         this.current = null;
+        this.recent.clear();
         await this.bridge.forget();
         return { outcome: { kind: 'done', what: 'forgotten' } };
       case 'save':
@@ -182,6 +197,10 @@ export class Controller {
       }
       return code === HOST_EXITED ? { kind: 'host-failed' } : { kind: 'error', code };
     }
+    // a fill is remembered only while its vault stays unlocked (a lock ends the session at once)
+    const unlocked = status.state === 'RUNNING' ? status.instances.filter((i) => i.state === 'UNLOCKED')
+      .map((i) => i.instance) : [];
+    this.recent.retain((fill) => unlocked.includes(fill.instance));
     if (status.state === 'NOT_RUNNING' || status.instances.length === 0) {
       return { kind: 'not-running' };
     }
@@ -231,7 +250,31 @@ export class Controller {
     }
     const imitation = vaults.some((v) => v.lookalike?.kind === 'strong');
     this.current = { tabId, page, target: probed.target, candidates, imitation };
-    return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem };
+    const codeOffer = await this.codeOffer(this.current);
+    return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem,
+      ...(codeOffer === null ? {} : { codeOffer }) };
+  }
+
+  /**
+   * The login just filled on this tab, offered for its code: the same origin, within its time and session, found
+   * again (exactly once) among this lookup's candidates with a code, *Fill one-time codes* on, and the page has a
+   * one-time-code field (the check of *Fill code*, which writes nothing). Otherwise nothing is offered.
+   */
+  private async codeOffer(current: Current): Promise<CodeOffer | null> {
+    const fill = this.recent.get(current.tabId, current.page.origin, (instance) => this.bridge.session(instance));
+    if (fill === null || current.imitation) {
+      return null;
+    }
+    const candidate = RecentFills.find(fill, current.candidates.values());
+    if (candidate === null || !candidate.hasTotp || !(await this.settings()).fillCodes) {
+      return null;
+    }
+    try {
+      await this.check(current, 'code');
+    } catch {
+      return null;
+    }
+    return { instance: candidate.instance, ref: candidate.ref };
   }
 
   private noSession(connections: readonly Connection[]): View {
@@ -346,7 +389,8 @@ export class Controller {
    */
   private async fill(instance: string, ref: string, confirmed: boolean): Promise<Outcome> {
     try {
-      if (!(await this.settings()).fillLogins) {
+      const settings = await this.settings();
+      if (!settings.fillLogins) {
         throw new BridgeFailure(FILL_LOGINS_OFF);
       }
       const { current, candidate, session } = await this.chosen(instance, ref);
@@ -354,6 +398,7 @@ export class Controller {
         throw new BridgeFailure('CONFIRM_SITE');
       }
       const found = await this.check(current, 'login');
+      let released = false;
       let username = '';
       let password = '';
       try {
@@ -366,6 +411,7 @@ export class Controller {
           }
         }
         if (found.password) {
+          released = true;
           const answer = await this.bridge.secret(session, ref, current.page, 'password');
           try {
             password = decoder.decode(answer.secret.value);
@@ -378,9 +424,43 @@ export class Controller {
         username = '';
         password = '';
       }
-      return { kind: 'done', what: 'filled' };
+      if (!candidate.hasTotp) {
+        return { kind: 'done', what: 'filled' };
+      }
+      this.recent.remember(current.tabId, current.page.origin, candidate, session);
+      if (!settings.copyCodeAfterFill) {
+        return { kind: 'done', what: 'filled' };
+      }
+      return { kind: 'done', what: 'filled', code: await this.copyAfterFill(settings, current, candidate, session,
+        released) };
     } catch (e) {
       return { kind: 'failed', code: codeOf(e) };
+    }
+  }
+
+  /**
+   * *Copy the one-time code after filling a login*: the app copies the code of the login just filled (and clears
+   * the clipboard after 20 s), as *Copy code* would: only with *Fill one-time codes* on, for a `site` match only
+   * with the confirmation naming both hosts that the fill itself needed, and after the spacing of secrets if the
+   * fill released a password. A refusal does not undo the fill; it is reported with it.
+   */
+  private async copyAfterFill(settings: Settings, current: Current, candidate: CandidateView,
+    session: NonNullable<ReturnType<Bridge['session']>>, released: boolean): Promise<CodeAfterFill> {
+    if (!settings.fillCodes) {
+      return { copied: false, code: FILL_CODES_OFF };
+    }
+    try {
+      if (released) {
+        await this.sleep(SECRET_SPACING_MS);
+      }
+      // a site match got here only through the fill's confirmation naming both hosts (CONFIRM_SITE otherwise)
+      const copied = await this.bridge.copy(session, candidate.ref, current.page, 'totp', candidate.match === 'site');
+      if (copied.period === undefined || copied.remaining === undefined) {
+        throw new BridgeFailure(PROTOCOL);
+      }
+      return { copied: true, period: copied.period, remaining: copied.remaining };
+    } catch (e) {
+      return { copied: false, code: codeOf(e) };
     }
   }
 
@@ -407,6 +487,7 @@ export class Controller {
       } finally {
         code = '';
       }
+      this.recent.forget(current.tabId); // the code is in: nothing left to offer on this tab
       return { kind: 'done', what: 'filled' };
     } catch (e) {
       return { kind: 'failed', code: codeOf(e) };

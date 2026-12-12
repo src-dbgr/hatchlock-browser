@@ -146,6 +146,39 @@
   "notice_copiedCode": {
     "message": "Code copied — cleared in 20 s."
   },
+  "notice_filledCodeCopied": {
+    "message": "Login filled. Hatchlock copied its one-time code — cleared in 20 s."
+  },
+  "notice_filledCodeNotCopied": {
+    "message": "Login filled. Its one-time code was not copied: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "offer_heading": {
+    "message": "One-time code"
+  },
+  "offer_text": {
+    "message": "You just filled $TITLE$. This page asks for its one-time code.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "offer_textUser": {
+    "message": "You just filled $TITLE$ ($USERNAME$). This page asks for its one-time code.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "username": {
+        "content": "$2"
+      }
+    }
+  },
   "code_validFor": {
     "message": "The copied code is valid for $SECONDS$ s more.",
     "placeholders": {
@@ -449,7 +482,7 @@
     "message": "Copy the one-time code after filling a login"
   },
   "switch_copyCodeAfterFillHint": {
-    "message": "Hatchlock copies the login's code to the clipboard after the fill."
+    "message": "After you fill a login that has a one-time code, the Hatchlock app copies the code to the clipboard and clears it after 20 s; the popup says so. Needs Fill one-time codes. Either way, on the next page that asks for the code, the popup offers Fill code for that login first."
   },
   "switch_cards": {
     "message": "Cards"

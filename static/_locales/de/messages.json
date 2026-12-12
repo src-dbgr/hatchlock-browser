@@ -141,6 +141,39 @@
   "notice_copiedCode": {
     "message": "Code kopiert — wird nach 20 s geleert."
   },
+  "notice_filledCodeCopied": {
+    "message": "Login ausgefüllt. Hatchlock hat seinen Einmalcode kopiert; die Zwischenablage wird nach 20 s geleert."
+  },
+  "notice_filledCodeNotCopied": {
+    "message": "Login ausgefüllt. Sein Einmalcode wurde nicht kopiert: $REASON$",
+    "placeholders": {
+      "reason": {
+        "content": "$1"
+      }
+    }
+  },
+  "offer_heading": {
+    "message": "Einmalcode"
+  },
+  "offer_text": {
+    "message": "Sie haben eben $TITLE$ ausgefüllt. Diese Seite fragt nach seinem Einmalcode.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      }
+    }
+  },
+  "offer_textUser": {
+    "message": "Sie haben eben $TITLE$ ($USERNAME$) ausgefüllt. Diese Seite fragt nach seinem Einmalcode.",
+    "placeholders": {
+      "title": {
+        "content": "$1"
+      },
+      "username": {
+        "content": "$2"
+      }
+    }
+  },
   "code_validFor": {
     "message": "Der kopierte Code gilt noch $SECONDS$ s.",
     "placeholders": {
@@ -438,7 +471,7 @@
     "message": "Einmalcode nach dem Ausfüllen eines Logins kopieren"
   },
   "switch_copyCodeAfterFillHint": {
-    "message": "Hatchlock kopiert nach dem Ausfüllen den Einmalcode des Logins in die Zwischenablage."
+    "message": "Wenn Sie ein Login mit Einmalcode ausfüllen, kopiert die Hatchlock-App den Code in die Zwischenablage und leert sie nach 20 s; das Popup zeigt es an. Erfordert «Einmalcodes ausfüllen». In jedem Fall bietet das Popup auf der nächsten Seite, die nach dem Code fragt, für dieses Login zuerst «Code ausfüllen» an."
   },
   "switch_cards": {
     "message": "Karten"

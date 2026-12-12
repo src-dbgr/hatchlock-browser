@@ -26,6 +26,8 @@ export interface FakeInstance {
   secretError?: string;
   /** The `lookalike` of a page host without candidates (any value, to test malformed ones). */
   lookalikes?: Record<string, unknown>;
+  /** Answers every `copy` of a password or a code with this error (RATE_LIMITED, CONFIRM_IN_APP …). */
+  copyError?: string;
   /** Answers every `pick` with this error (PICK_BUSY, LOOKALIKE …). */
   pickError?: string;
   /** Answers nothing (a hung instance). */
@@ -251,6 +253,17 @@ class AppConnection {
           return this.seal(json(err(this.instance.secretError)));
         }
         if (what === 'totp' && ref.login.totp === undefined) return this.seal(json(err('NO_TOTP')));
+        if (what !== 'username' && request.type !== 'secret' && this.instance.copyError !== undefined) {
+          return this.seal(json(err(this.instance.copyError)));
+        }
+        if (what !== 'username' && this.app.secretSpacingMs !== null) {
+          // as the app's budget: one secret (a password or a code, released or copied) a second
+          const at = this.app.clock();
+          if (this.app.lastSecretAt !== null && at - this.app.lastSecretAt < this.app.secretSpacingMs) {
+            return this.seal(json(err('RATE_LIMITED')));
+          }
+          this.app.lastSecretAt = at;
+        }
         if (request.type === 'copyTotp') {
           this.app.copied.push(ref.login.totp!);
           return this.seal(json({ type: 'ok' }));
@@ -514,6 +527,10 @@ export class FakeHatchlock {
   /** What happened, in order, across the app and the test's injector (the entry exists before the fill). */
   readonly log: string[] = [];
   code = '482913';
+  /** The app's budget of one secret a second, on `clock` (off: null). */
+  secretSpacingMs: number | null = null;
+  clock: () => number = () => Date.now();
+  lastSecretAt: number | null = null;
   caller = 'chromium:abcdefghijklmnopabcdefghijklmnop';
   connectError: string | null = null;
   startError: string | null = null;

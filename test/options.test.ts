@@ -81,6 +81,14 @@ describe('switches', () => {
     expect(screen.getByText(/not in this version yet/)).toBeTruthy();
   });
 
+  it('lists Copy the one-time code after filling a login with the fills (it works now), not under Coming later', async () => {
+    await open();
+    const copy = screen.getByLabelText('Copy the one-time code after filling a login');
+    expect(copy.closest('fieldset')?.querySelector('legend')?.textContent).toBe('Filling');
+    expect(screen.getByLabelText('Cards').closest('fieldset')?.querySelector('legend')?.textContent)
+      .toBe('Coming later');
+  });
+
   it('shows what is stored, and the defaults for malformed values', async () => {
     items[SETTINGS_KEY] = { version: 1, fillLogins: false, fillCodes: 'no', theme: 'sepia' };
     await open();
