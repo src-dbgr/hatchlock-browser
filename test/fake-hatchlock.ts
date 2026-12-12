@@ -198,7 +198,20 @@ class AppConnection {
     session.received = m.s;
     if (this.instance.state !== 'UNLOCKED') return end('LOCKED');
     if (!this.app.pairings.has(session.pairingId)) return end('UNPAIRED');
-    const request = JSON.parse(plaintext.toString('utf8')) as Msg;
+    let request: Msg;
+    let value: Buffer | null = null;
+    if (plaintext[0] === 0) {
+      // a request frame: 0x00, length + JSON head, length + value
+      const headLength = plaintext.readUInt32BE(1);
+      const valueLength = plaintext.readUInt32BE(5 + headLength);
+      if (9 + headLength + valueLength !== plaintext.length) return this.seal(json(err('BAD_REQUEST')));
+      request = JSON.parse(plaintext.subarray(5, 5 + headLength).toString('utf8')) as Msg;
+      value = Buffer.from(plaintext.subarray(9 + headLength));
+      if (request.type !== 'save') return this.seal(json(err('BAD_REQUEST')));
+    } else {
+      request = JSON.parse(plaintext.toString('utf8')) as Msg;
+      if (request.type === 'save') return this.seal(json(err('BAD_REQUEST')));
+    }
     this.app.requests.push(request);
     if (request.type === 'unpair') {
       this.app.pairings.delete(session.pairingId);
@@ -242,6 +255,53 @@ class AppConnection {
           : ref.login.totp!;
         return this.seal(frame(this.app.wrongWhat ? 'other' : what, value));
       }
+      case 'save':
+      case 'generate': {
+        if (!this.app.writeScope) return this.seal(json(err('NO_WRITE')));
+        if (this.app.writeError !== null) return this.seal(json(err(this.app.writeError)));
+        const target = this.instance.logins.find((l) => l.host === request.host && l.match === 'exact'
+          && l.username === request.username);
+        const token = randomBytes(16).toString('base64url');
+        const password = value === null ? null : value.toString('utf8');
+        if (password !== null) this.app.received.push(password);
+        this.app.proposals.set(token, { kind: String(request.type), host: String(request.host),
+          username: String(request.username), password, target, instance: this.instance });
+        return this.seal(json({ type: 'proposal', token, kind: request.type, action: target === undefined ? 'create'
+          : 'update', title: target?.title ?? request.host, username: request.username, host: request.host }));
+      }
+      case 'write.confirm': {
+        const p = this.app.proposals.get(String(request.token));
+        if (p === undefined || p.host !== request.host) return this.seal(json(err('NOT_FOUND')));
+        this.app.proposals.delete(String(request.token));
+        if (this.app.confirmError !== null) return this.seal(json(err(this.app.confirmError)));
+        if (p.kind === 'save') {
+          let action = 'created';
+          if (p.target !== undefined) {
+            action = p.target.password === p.password ? 'unchanged' : 'updated';
+            p.target.password = p.password!;
+          } else {
+            this.instance.logins.push({ title: p.host, username: p.username, password: p.password!, host: p.host,
+              matchedHost: p.host, match: 'exact' });
+          }
+          this.app.log.push(`app:${action}`);
+          // as the app: an unchanged password is answered as updated (no equality oracle)
+          return this.seal(json({ type: 'saved', action: action === 'created' ? 'created' : 'updated',
+            title: p.target?.title ?? p.host }));
+        }
+        const generated = `generated-${randomBytes(6).toString('hex')}`;
+        if (p.target !== undefined) {
+          p.target.password = generated;
+        } else {
+          this.instance.logins.push({ title: p.host, username: p.username, password: generated, host: p.host,
+            matchedHost: p.host, match: 'exact' });
+        }
+        this.app.generated.push(generated);
+        this.app.log.push('app:generated');
+        return this.seal(frame('password', generated));
+      }
+      case 'write.cancel':
+        this.app.proposals.delete(String(request.token));
+        return this.seal(json({ type: 'ok' }));
       default:
         return this.seal(json(err('BAD_REQUEST')));
     }
@@ -425,6 +485,16 @@ export class FakeHatchlock {
   readonly connections: AppConnection[] = [];
   readonly requests: Msg[] = [];
   readonly copied: string[] = [];
+  /** Writes (concept 9): whether the pairing may save, the proposals waiting, what was received and generated. */
+  writeScope = true;
+  writeError: string | null = null;
+  confirmError: string | null = null;
+  readonly proposals = new Map<string, { kind: string; host: string; username: string; password: string | null;
+    target: FakeLogin | undefined; instance: FakeInstance }>();
+  readonly received: string[] = [];
+  readonly generated: string[] = [];
+  /** What happened, in order, across the app and the test's injector (the entry exists before the fill). */
+  readonly log: string[] = [];
   code = '482913';
   caller = 'chromium:abcdefghijklmnopabcdefghijklmnop';
   connectError: string | null = null;

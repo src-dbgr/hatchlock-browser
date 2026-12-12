@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `00fdc2f9a84711ed9cc5720100484d171057ddefd56ddc317504179244cb5581`
+SHA-256: `c09c983d4a5fcae46211ee1effcc74407525f59a080c18d02e89e12c2671ffb6`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -38,6 +38,8 @@ and `envelope` are the exact text of one protocol message (JSON as sent, byte fo
 | `sessionEnds` | messages that end the session, see below |
 | `relay` | pairing, two sessions, lookups and secrets with two instances over the relay's one native port, see below |
 | `relayRefusals` | requests the relay refuses (another protocol version, an unknown request, a message to an instance that is not attached) and its exact answers |
+| `requestFrames` | the request frame of `save`: `0x00`, a 4-byte big-endian length and the JSON `head` (UTF-8), a 4-byte big-endian length and the `value` (the password, UTF-8) |
+| `writes` | saving and generating on a second connection, see below |
 
 ## Transcript
 
@@ -73,3 +75,18 @@ instance message is `{"instance":"<I>","message":<m>}` in both directions: `m` i
 the instance's socket, unchanged; the relay's own requests and answers carry `"proto":2`. Sealed
 steps add `sequence`, `requestPlaintext` and `answerPlaintext`; every sealed message opens under
 its own instance's `sessionKey` only. After `detach B` the session with A goes on.
+
+## Writes
+
+`writes` is a second connection of its own pairing, laid out as `transcript`, that saves and generates
+(API.md "Saving and generating"). Every sealed step's `requestPlaintext` is hex, since a `save` is a
+binary request frame; `answerText` is the JSON answer. A step may name an `appAction` that happens in
+the app before its request: `grantWrite` (the user turns on "may save logins" for the pairing) or
+`advance3s` (3 seconds pass, beyond the interval between writes); 31 seconds pass before `hello`. The
+steps: a `save` refused without the write scope (`NO_WRITE`), a new login proposed and confirmed, an
+update of the saved `github.com` login proposed and confirmed, the saved password of another login saved
+again (answered `updated`: the browser never learns that it was the same), a `generate` proposal that is cancelled
+and then no longer confirmable (`NOT_FOUND`), a username with a placeholder (`INVALID_VALUE`) and a save
+on a page that imitates `github.com` (`LOOKALIKE`, naming it). The new password of a confirmed
+`generate` comes from the vault's own random source and is therefore not part of the vectors; it is a
+secret frame (`frames`) with `what` `password`.

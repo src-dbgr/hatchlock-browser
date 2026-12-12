@@ -14,7 +14,7 @@ import {
   TO_APP, concat, deriveSessionKeys, fromBase64, hex, hkdfBits, importPairingKey, info, nonce, open, seal,
   toBase64, transcript as helloTranscript, verifyHello,
 } from '../src/bridge/crypto';
-import { parseSecretFrame, secretFrame } from '../src/bridge/frames';
+import { parseSecretFrame, requestFrame, secretFrame } from '../src/bridge/frames';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
 import { BridgeFailure, RelayPort, type NativePort } from '../src/bridge/relay';
 import { Session } from '../src/bridge/session';
@@ -62,6 +62,11 @@ interface Vectors {
   sessionEnds: SessionEnd[];
   relay: RelayVectors;
   relayRefusals: { name: string; send: string; receive: string }[];
+  requestFrames: { name: string; head: string; value: string; frame: string }[];
+  writes: {
+    instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
+    appNonce: string; sessionKey: string; steps: (Step & { appAction?: string; answerText?: string })[];
+  };
 }
 
 const FILE = new URL('./vectors/bridge-vectors.json', import.meta.url);
@@ -514,5 +519,63 @@ describe('two instances over the relay\'s one port', () => {
     const relay = new RelayScript([{ send: '{"type":"status","proto":2}', receive: refusal.receive }]);
     const bridge = new Bridge({ connect: relay.connect, caller: R.caller, store: memoryPairingStore(), timeoutMs: 1000 });
     expect(await failure(bridge.status())).toBe('PROTO_MISMATCH');
+  });
+});
+
+describe('saving and generating', () => {
+  const W = V.writes;
+
+  it('builds the request frame of save byte for byte', () => {
+    expect(V.requestFrames.length).toBeGreaterThanOrEqual(2);
+    for (const v of V.requestFrames) {
+      expect(hex(requestFrame(new TextEncoder().encode(v.head), unhex(v.value))), v.name).toBe(v.frame);
+    }
+  });
+
+  it('replays the writes exchange, every message byte for byte, and wipes the password it sends', async () => {
+    expect(W.instance).toBe(T.instance);
+    const script = new Script(W.steps.map((s) => ({ request: s.request, answer: s.answer })));
+    const store = memoryPairingStore();
+    const bridge = new Bridge({ connect: script.connect, caller: W.caller, store, timeoutMs: 1000 });
+    await bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome');
+    nextNonce(W.extensionNonce);
+    await bridge.pairConfirm(JSON.parse(W.steps[1]!.request).code);
+    const session = bridge.session(W.instance)!;
+    const page = (host: string): PageInfo => ({ origin: `https://${host}`, scheme: 'https', host, port: 443 });
+    const NEW = page('new.example');
+    const bytes = (value: string) => new TextEncoder().encode(value);
+
+    const first = bytes('secret-1');
+    expect(await failure(bridge.save(session, NEW, 'ann', first))).toBe('NO_WRITE');
+    expect(first.every((b) => b === 0)).toBe(true);
+    const created = await bridge.save(session, NEW, 'ann', bytes('secret-1'));
+    expect(created).toMatchObject({ kind: 'save', action: 'create', title: 'new.example', username: 'ann',
+      host: 'new.example', lookalike: null });
+    expect(await bridge.confirmSave(session, NEW, created.token)).toBe('created');
+    const update = await bridge.save(session, PAGE, 'octo', bytes('new-github-password'));
+    expect(update).toMatchObject({ action: 'update', title: 'GitHub' });
+    expect(await bridge.confirmSave(session, PAGE, update.token)).toBe('updated');
+    const SHOP = page('accounts.shop.example');
+    const same = await bridge.save(session, SHOP, 'joe', bytes('shop-password'));
+    expect(same).toMatchObject({ action: 'update', title: 'Shop' });
+    expect(await bridge.confirmSave(session, SHOP, same.token)).toBe('updated'); // the same password: no oracle
+    const SIGNUP = page('signup.example');
+    const generate = await bridge.generate(session, SIGNUP, 'ann', { mode: 'characters', length: 20, classes: 'ld' });
+    expect(generate).toMatchObject({ kind: 'generate', action: 'create', title: 'signup.example' });
+    await bridge.cancelWrite(session, generate.token);
+    expect(await failure(bridge.confirmGenerate(session, SIGNUP, generate.token))).toBe('NOT_FOUND');
+    expect(await failure(bridge.save(session, NEW, '{REF:P@I:0}', bytes('x')))).toBe('INVALID_VALUE');
+    let lookalike: unknown;
+    try {
+      await bridge.save(session, page('github.com.evil.example'), 'octo', bytes('x'));
+    } catch (e) {
+      lookalike = e;
+    }
+    expect(lookalike).toBeInstanceOf(BridgeFailure);
+    expect((lookalike as BridgeFailure).code).toBe('LOOKALIKE');
+    expect((lookalike as BridgeFailure).site).toBe('github.com');
+    expect(session.alive).toBe(true);
+    expect(script.mismatches).toEqual([]);
+    expect(script.exchanges).toEqual([]);
   });
 });

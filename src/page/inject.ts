@@ -13,11 +13,25 @@ export function probeOrigin(): string {
   return self.origin;
 }
 
-export type FillMode = 'login' | 'code';
+/**
+ * `login`: username and password of a login form; `code`: a one-time-code field; `save`: read the username and the
+ * password the user typed into the visible form (concept 9, only with `write` false); `new`: the new-password field
+ * of a sign-up or change-password form, and its confirmation (generate and fill).
+ */
+export type FillMode = 'login' | 'code' | 'save' | 'new';
 
 export type FillResult =
-  | { readonly ok: true; readonly username: boolean; readonly password: boolean; readonly code: boolean }
-  | { readonly ok: false; readonly reason: 'PAGE_CHANGED' | 'NOT_TOP' | 'NO_FORM' | 'NO_CODE_FIELD' | 'FORM_HIDDEN' };
+  | {
+    readonly ok: true; readonly username: boolean; readonly password: boolean; readonly code: boolean;
+    /** `save`: what the form holds at the click (plain strings: the page's own values). */
+    readonly values?: { readonly username: string; readonly password: string };
+    /** `new`: the value of the form's visible username or email field, as a suggestion for the popup. */
+    readonly suggestion?: string;
+  }
+  | {
+    readonly ok: false; readonly reason: 'PAGE_CHANGED' | 'NOT_TOP' | 'NO_FORM' | 'NO_CODE_FIELD' | 'FORM_HIDDEN'
+      | 'NO_NEW_PASSWORD_FIELD' | 'PASSWORD_MISMATCH' | 'EMPTY_PASSWORD';
+  };
 
 /**
  * Finds the login form (or the one-time-code field), checks every target field, and only if all of them pass and
@@ -77,6 +91,7 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   const nameOf = getter(I, 'name');
   const idOf = getter(E, 'id');
   const setValue = proto(I, 'value').set;
+  const getValue = proto(I, 'value').get;
   const computed = globalThis.getComputedStyle;
   const doc = document;
   // a closed shadow root is reached through the browser's extension API: Chrome `chrome.dom`, Firefox
@@ -103,7 +118,7 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   if (globalThis.top !== globalThis.self) {
     return { ok: false, reason: 'NOT_TOP' };
   }
-  if (setValue === undefined || typeof elementsFromPoint !== 'function') {
+  if (setValue === undefined || getValue === undefined || typeof elementsFromPoint !== 'function') {
     return { ok: false, reason: 'FORM_HIDDEN' }; // fail closed where a check cannot run
   }
 
@@ -272,8 +287,94 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   let userField: HTMLInputElement | null = null;
   let passField: HTMLInputElement | null = null;
   let codeField: HTMLInputElement | null = null;
+  /** `new`: the new password and its confirmation (one or two fields), all written with the same value. */
+  let newFields: HTMLInputElement[] = [];
+  let savedPassword = '';
+  const valueOf = (el: HTMLInputElement): string => String(getValue.call(el));
 
-  if (mode === 'code') {
+  if (mode === 'save' || mode === 'new') {
+    if (mode === 'save' && write) {
+      return { ok: false, reason: 'NO_FORM' }; // reading never writes
+    }
+    // every visible password field (a login's, a new one, a confirmation), not a code field
+    const anyPassword = (el: HTMLInputElement): boolean => type(el) === 'password' && !isCodeField(el);
+    let scope: HTMLFormElement | null;
+    if (focusedInput !== null && (anyPassword(focusedInput) || isUsername(focusedInput))) {
+      scope = formOf.call(focusedInput) as HTMLFormElement | null;
+    } else {
+      const forms = new Set<HTMLFormElement | null>();
+      for (const el of inputs) {
+        if (anyPassword(el) && usable(el)) {
+          forms.add(formOf.call(el) as HTMLFormElement | null);
+        }
+      }
+      if (forms.size !== 1) {
+        return { ok: false, reason: mode === 'new' ? 'NO_NEW_PASSWORD_FIELD' : 'NO_FORM' };
+      }
+      scope = [...forms][0] ?? null;
+    }
+    const inScope = inputs.filter((el) => formOf.call(el) === scope);
+    const passwords = inScope.filter((el) => anyPassword(el) && usable(el));
+    const marked = passwords.filter((el) => isNewPassword(el));
+    /** The new password and its confirmation: marked `new-password`, else by count and name. */
+    let fresh: HTMLInputElement[];
+    if (marked.length > 0) {
+      fresh = marked;
+    } else {
+      const nameAndId = (el: HTMLInputElement): string => `${String(nameOf.call(el))} ${String(idOf.call(el))}`;
+      // a field named as the current password is never a new one: whole words of its name and id only (split on
+      // anything that is not a letter and at camelCase), so "holder", "bold" or "preview" do not count
+      const words = (el: HTMLInputElement): string[] => nameAndId(el).replace(/([a-z])([A-Z])/g, '$1 $2')
+        .toLowerCase().split(/[^a-z]+/).filter((w) => w !== '');
+      const OLD = new Set(['old', 'current', 'cur', 'existing', 'prev', 'previous']);
+      const old = (el: HTMLInputElement): boolean => words(el).some((w) => OLD.has(w));
+      const named = (el: HTMLInputElement): boolean =>
+        /new|confirm|regist|sign.?up|create|repeat|retype|verif|again/i.test(nameAndId(el));
+      const notCurrent = passwords.filter((el) => !tokens(el).includes('current-password') && !old(el));
+      // two fields without hints count as a password and its confirmation only if one is named so (a login form
+      // with two password fields is not a sign-up); three are current, new and confirmation
+      fresh = notCurrent.length === 2 && notCurrent.some(named) ? notCurrent
+        : notCurrent.length === 3 ? notCurrent.slice(1)
+          // a single field only if named as a new password (a confirmation alone is not one)
+          : notCurrent.length === 1 && /new|regist|sign.?up|create/i.test(nameAndId(notCurrent[0]!)) ? notCurrent
+            : [];
+    }
+    if (mode === 'new') {
+      // a new-password field that is hidden or covered: nothing is filled (not even the visible one)
+      if (inScope.some((el) => anyPassword(el) && isNewPassword(el) && !passwords.includes(el))) {
+        return { ok: false, reason: 'FORM_HIDDEN' };
+      }
+      if (fresh.length < 1 || fresh.length > 2) {
+        return { ok: false, reason: 'NO_NEW_PASSWORD_FIELD' };
+      }
+      newFields = fresh;
+    } else {
+      // the password the user typed: the only one, or the new one (its confirmation must hold the same)
+      const chosen = passwords.length === 1 ? passwords : fresh;
+      if (chosen.length < 1 || chosen.length > 2) {
+        return { ok: false, reason: 'NO_FORM' };
+      }
+      const values = chosen.map(valueOf);
+      if (values.some((v) => v !== values[0])) {
+        return { ok: false, reason: 'PASSWORD_MISMATCH' };
+      }
+      savedPassword = values[0] ?? '';
+      if (savedPassword === '') {
+        return { ok: false, reason: 'EMPTY_PASSWORD' };
+      }
+      passField = chosen[0] ?? null;
+      newFields = chosen;
+    }
+    const anchor = newFields[0] ?? passwords[0];
+    if (focusedInput !== null && isUsername(focusedInput) && formOf.call(focusedInput) === scope) {
+      userField = focusedInput;
+    } else if (anchor !== undefined) {
+      const before = inScope.filter((el) => isUsername(el) && usable(el)
+        && (compare.call(el, anchor) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0);
+      userField = before.filter(looksLikeUsername).pop() ?? before[before.length - 1] ?? null;
+    }
+    targets = [...(userField === null ? [] : [userField]), ...newFields];
+  } else if (mode === 'code') {
     if (focusedInput !== null && isCodeField(focusedInput)) {
       codeField = focusedInput;
     } else {
@@ -379,8 +480,14 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
       return { ok: false, reason: 'FORM_HIDDEN' };
     }
   }
-  const found = { ok: true as const, username: userField !== null, password: passField !== null,
+  const found = { ok: true as const, username: userField !== null, password: passField !== null || newFields.length > 0,
     code: codeField !== null };
+  if (mode === 'save') {
+    return { ...found, values: { username: userField === null ? '' : valueOf(userField), password: savedPassword } };
+  }
+  if (mode === 'new' && !write) {
+    return { ...found, suggestion: userField === null ? '' : valueOf(userField) };
+  }
   if (!write) {
     return found;
   }
@@ -396,7 +503,13 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
     setValue.call(userField, first);
     written.push(userField);
   }
-  if (passField !== null && second !== '') {
+  if (mode === 'new') {
+    // the new password into the new-password field and its confirmation, the same value
+    for (const el of second === '' ? [] : newFields) {
+      setValue.call(el, second);
+      written.push(el);
+    }
+  } else if (passField !== null && second !== '') {
     setValue.call(passField, second);
     written.push(passField);
   }

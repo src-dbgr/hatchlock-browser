@@ -43,6 +43,31 @@ export interface LookalikeView {
   readonly kind: 'strong' | 'weak';
 }
 
+/** The options of *Generate a password for this site*: characters (length and classes) or passphrase words. */
+export type GenerateOptions =
+  | { readonly mode: 'characters'; readonly length: number; readonly classes: string }
+  | { readonly mode: 'words'; readonly words: number };
+
+/** The app's generator defaults (32 characters of all classes; passphrases of 6 words), shown in the form. */
+export const GENERATE_DEFAULTS = { length: 32, classes: 'luds', words: 6 } as const;
+export const GENERATE_LIMITS = { minLength: 8, maxLength: 128, minWords: 5, maxWords: 10 } as const;
+
+/**
+ * What the app proposes to write (API.md "Saving and generating"), shown in the popup for confirmation: a new login
+ * for the page's origin, or the login it updates. Never a password.
+ */
+export interface ProposalView {
+  readonly instance: string;
+  readonly token: string;
+  readonly kind: 'save' | 'generate';
+  readonly action: 'create' | 'update';
+  readonly title: string;
+  readonly username: string;
+  readonly host: string;
+  /** A saved site this page may be a sister of (a weak lookalike): a notice in the confirmation. */
+  readonly lookalike: string | null;
+}
+
 /** Why the page gets no candidates. */
 export type PageProblem = 'unsupported' | 'origin-mismatch';
 
@@ -81,16 +106,26 @@ export type Request =
   | { readonly type: 'fill-code'; readonly instance: string; readonly ref: string }
   | { readonly type: 'copy-code'; readonly instance: string; readonly ref: string }
   | { readonly type: 'disconnect' }
-  | { readonly type: 'forget' };
+  | { readonly type: 'forget' }
+  | { readonly type: 'save'; readonly instance: string }
+  | { readonly type: 'generate-prepare' }
+  | { readonly type: 'generate'; readonly instance: string; readonly username: string;
+    readonly options: GenerateOptions }
+  | { readonly type: 'write-confirm'; readonly instance: string; readonly token: string }
+  | { readonly type: 'write-cancel'; readonly instance: string; readonly token: string };
 
 /**
  * What a request did. `code` names a failure: a protocol error (CONFIRM_IN_APP, REPROMPT, RATE_LIMITED …), a fill
  * guard (FORM_HIDDEN, NO_FORM, PAGE_CHANGED, NO_CODE_FIELD) or a local one (CONFIRM_SITE, NOT_FOUND …).
  */
 export type Outcome =
-  | { readonly kind: 'done'; readonly what: 'filled' | 'copied' | 'started' | 'opened' | 'disconnected' | 'forgotten' }
+  | { readonly kind: 'done'; readonly what: 'filled' | 'copied' | 'started' | 'opened' | 'disconnected' | 'forgotten'
+    | 'created' | 'updated' | 'cancelled' }
+  | { readonly kind: 'proposal'; readonly proposal: ProposalView }
+  /** The page has a new-password field: the generate form, with the username of a visible field as a suggestion. */
+  | { readonly kind: 'generate-form'; readonly username: string }
   | { readonly kind: 'disconnected-locally' }
-  | { readonly kind: 'failed'; readonly code: string; readonly attemptsLeft?: number };
+  | { readonly kind: 'failed'; readonly code: string; readonly attemptsLeft?: number; readonly site?: string };
 
 export interface Response {
   readonly view?: View;
@@ -98,7 +133,28 @@ export interface Response {
 }
 
 const TYPES = new Set(['view', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel', 'fill', 'fill-code',
-  'copy-code', 'disconnect', 'forget']);
+  'copy-code', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel']);
+
+const TOKEN = /^[A-Za-z0-9_-]{22}$/;
+/** The longest username the app saves (UTF-16 code units). */
+export const MAX_USERNAME = 256;
+
+function parseOptions(value: unknown): GenerateOptions | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const o = value as Record<string, unknown>;
+  if (o.mode === 'characters' && Number.isInteger(o.length) && typeof o.classes === 'string'
+    && /^(?!.*(.).*\1)[luds]{1,4}$/.test(o.classes) && (o.length as number) >= GENERATE_LIMITS.minLength
+    && (o.length as number) <= GENERATE_LIMITS.maxLength) {
+    return { mode: 'characters', length: o.length as number, classes: o.classes };
+  }
+  if (o.mode === 'words' && Number.isInteger(o.words) && (o.words as number) >= GENERATE_LIMITS.minWords
+    && (o.words as number) <= GENERATE_LIMITS.maxWords) {
+    return { mode: 'words', words: o.words as number };
+  }
+  return null;
+}
 
 function isString(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.length <= max;
@@ -124,6 +180,17 @@ export function parseRequest(value: unknown): Request | null {
     case 'fill-code':
     case 'copy-code':
       return isString(m.instance, 16) && isString(m.ref, 64) ? { type: m.type, instance: m.instance, ref: m.ref } : null;
+    case 'save':
+      return isString(m.instance, 16) ? { type: 'save', instance: m.instance } : null;
+    case 'generate': {
+      const options = parseOptions(m.options);
+      return isString(m.instance, 16) && isString(m.username, MAX_USERNAME) && options !== null
+        ? { type: 'generate', instance: m.instance, username: m.username, options } : null;
+    }
+    case 'write-confirm':
+    case 'write-cancel':
+      return isString(m.instance, 16) && isString(m.token, 22) && TOKEN.test(m.token)
+        ? { type: m.type, instance: m.instance, token: m.token } : null;
     default:
       return { type: m.type } as Request;
   }

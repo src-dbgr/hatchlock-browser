@@ -11,7 +11,7 @@ import {
   MAX_SEQUENCE, NONCE_BYTES, TO_APP, TO_EXTENSION, deriveSessionKeys, fromBase64, open, randomBytes, seal,
   toBase64, verifyHello,
 } from './crypto';
-import { parseSecretFrame, SECRET_FRAME, type SecretValue } from './frames';
+import { parseSecretFrame, requestFrame, SECRET_FRAME, type SecretValue } from './frames';
 import {
   BridgeFailure, PROTOCOL, ROGUE, errorCode, isObject, throwIfError, type InstancePort, type Message,
 } from './relay';
@@ -71,7 +71,21 @@ export class Session {
 
   /** Sends one sealed request; requests of one session run one after the other, so sequence numbers stay in order. */
   request(message: Message): Promise<SealedAnswer> {
-    const next = this.chain.then(() => this.exchange(message));
+    const next = this.chain.then(() => this.exchange(encoder.encode(JSON.stringify(message))));
+    this.chain = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
+   * Sends one sealed request frame (API.md "Saving and generating"): the JSON head, then `value` as bytes, so a
+   * password never becomes JSON. The frame and `value` are wiped once sealed (the caller's array included).
+   */
+  requestWithValue(head: Message, value: Uint8Array): Promise<SealedAnswer> {
+    const next = this.chain.then(() => {
+      const frame = requestFrame(encoder.encode(JSON.stringify(head)), value);
+      value.fill(0);
+      return this.exchange(frame);
+    });
     this.chain = next.catch(() => undefined);
     return next;
   }
@@ -91,18 +105,23 @@ export class Session {
     throw new BridgeFailure(code);
   }
 
-  private async exchange(message: Message): Promise<SealedAnswer> {
+  private async exchange(plaintext: Uint8Array<ArrayBuffer>): Promise<SealedAnswer> {
     const key = this.key;
     if (this.ended || key === null) {
+      plaintext.fill(0);
       throw new BridgeFailure('SESSION_ENDED');
     }
     if (this.sent >= MAX_SEQUENCE) {
+      plaintext.fill(0);
       this.fail('SESSION_ENDED');
     }
     const s = ++this.sent;
-    const plaintext = encoder.encode(JSON.stringify(message));
-    const ciphertext = await seal(key, TO_APP, s, plaintext);
-    plaintext.fill(0);
+    let ciphertext: Uint8Array;
+    try {
+      ciphertext = await seal(key, TO_APP, s, plaintext);
+    } finally {
+      plaintext.fill(0);
+    }
     const answer = await this.port.request({ s, c: toBase64(ciphertext) });
     if (typeof answer.type === 'string') {
       // a clear answer during a session: the app ended it (LOCKED, OTHER_VAULT, UNPAIRED, SESSION_ENDED …)

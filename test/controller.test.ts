@@ -305,3 +305,127 @@ describe('the switches of the options page', () => {
     expect(settingsReads).toBe(2);
   });
 });
+
+describe('save and generate (concept 9)', () => {
+  const OPTIONS = { mode: 'characters', length: 32, classes: 'luds' } as const;
+
+  async function readyWithLogins(): Promise<void> {
+    withLogins();
+    await pair();
+    expect((await view()).kind).toBe('ready');
+  }
+
+  it('saves the login of the form: reads it at the click, shows the proposal, writes only on Confirm', async () => {
+    await readyWithLogins();
+    injector.result = { ok: true, username: true, password: true, code: false,
+      values: { username: ' carl ', password: 'typed-pw' } };
+    const outcome = (await controller.handle({ type: 'save', instance: A })).outcome!;
+    expect(outcome.kind).toBe('proposal');
+    if (outcome.kind !== 'proposal') throw new Error();
+    expect(outcome.proposal).toMatchObject({ kind: 'save', action: 'create', username: 'carl', host: 'example.com' });
+    expect(JSON.stringify(outcome)).not.toContain('typed-pw'); // the popup never sees the password
+    expect(injector.calls.map((c) => [c.mode, c.write])).toEqual([['save', false]]);
+    expect(app.received).toEqual(['typed-pw']);
+    expect(app.instances.get(A)!.logins).toHaveLength(2); // nothing written yet
+    const done = await controller.handle({ type: 'write-confirm', instance: A, token: outcome.proposal.token });
+    expect(done.outcome).toEqual({ kind: 'done', what: 'created' });
+    expect(app.instances.get(A)!.logins.map((l) => l.username)).toContain('carl');
+    const again = await controller.handle({ type: 'write-confirm', instance: A, token: outcome.proposal.token });
+    expect(again.outcome).toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+  });
+
+  it('proposes an update for a known login with another password', async () => {
+    await readyWithLogins();
+    injector.result = { ok: true, username: true, password: true, code: false,
+      values: { username: 'ann', password: 'changed' } };
+    const outcome = (await controller.handle({ type: 'save', instance: A })).outcome!;
+    if (outcome.kind !== 'proposal') throw new Error(outcome.kind);
+    expect(outcome.proposal).toMatchObject({ action: 'update', title: 'Example' });
+    expect((await controller.handle({ type: 'write-confirm', instance: A, token: outcome.proposal.token })).outcome)
+      .toEqual({ kind: 'done', what: 'updated' });
+  });
+
+  it('confirms only its own proposal, on the same page', async () => {
+    await readyWithLogins();
+    injector.result = { ok: true, username: true, password: true, code: false, values: { username: 'x', password: 'y' } };
+    const outcome = (await controller.handle({ type: 'save', instance: A })).outcome!;
+    if (outcome.kind !== 'proposal') throw new Error(outcome.kind);
+    expect((await controller.handle({ type: 'write-confirm', instance: A, token: 'A'.repeat(22) })).outcome)
+      .toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    tab = { active: true, url: 'https://evil.example/' };
+    expect((await controller.handle({ type: 'write-confirm', instance: A, token: outcome.proposal.token })).outcome)
+      .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
+    expect(app.requests.filter((r) => r.type === 'write.confirm')).toHaveLength(0);
+  });
+
+  it('reports the form checks and the app refusals, and never sends an empty password', async () => {
+    await readyWithLogins();
+    injector.result = { ok: false, reason: 'PASSWORD_MISMATCH' };
+    expect((await controller.handle({ type: 'save', instance: A })).outcome).toEqual({ kind: 'failed',
+      code: 'PASSWORD_MISMATCH' });
+    injector.result = { ok: true, username: false, password: true, code: false, values: { username: '', password: '' } };
+    expect((await controller.handle({ type: 'save', instance: A })).outcome).toEqual({ kind: 'failed',
+      code: 'EMPTY_PASSWORD' });
+    expect(app.requests.filter((r) => r.type === 'save')).toHaveLength(0);
+    app.writeScope = false;
+    injector.result = { ok: true, username: true, password: true, code: false, values: { username: 'a', password: 'b' } };
+    expect((await controller.handle({ type: 'save', instance: A })).outcome).toEqual({ kind: 'failed', code: 'NO_WRITE' });
+  });
+
+  it('generate: the app writes the login before the password is filled into both new-password fields', async () => {
+    await readyWithLogins();
+    injector.result = { ok: true, username: true, password: true, code: false, suggestion: 'new@example.com' };
+    const form = (await controller.handle({ type: 'generate-prepare' })).outcome!;
+    expect(form).toEqual({ kind: 'generate-form', username: 'new@example.com' });
+    const outcome = (await controller.handle({ type: 'generate', instance: A, username: 'new@example.com',
+      options: OPTIONS })).outcome!;
+    if (outcome.kind !== 'proposal') throw new Error(outcome.kind);
+    expect(outcome.proposal).toMatchObject({ kind: 'generate', action: 'create' });
+    expect(app.requests.find((r) => r.type === 'generate')).toMatchObject({ length: 32, classes: 'luds',
+      username: 'new@example.com' });
+    const fill = injector.fill.bind(injector);
+    injector.fill = async (target, origin, mode, write, first, second) => {
+      if (write) app.log.push(`page:${mode}`);
+      return fill(target, origin, mode, write, first, second);
+    };
+    const done = await controller.handle({ type: 'write-confirm', instance: A, token: outcome.proposal.token });
+    expect(done.outcome).toEqual({ kind: 'done', what: 'filled' });
+    expect(app.log).toEqual(['app:generated', 'page:new']);
+    const written = injector.calls.filter((c) => c.write);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ mode: 'new', first: 'new@example.com', second: app.generated[0] });
+  });
+
+  it('generate: a fill that fails after the write says that the login is saved', async () => {
+    await readyWithLogins();
+    injector.result = { ok: true, username: true, password: true, code: false };
+    const outcome = (await controller.handle({ type: 'generate', instance: A, username: 'z', options: OPTIONS })).outcome!;
+    if (outcome.kind !== 'proposal') throw new Error(outcome.kind);
+    const fill = injector.fill.bind(injector);
+    injector.fill = async (target, origin, mode, write, first, second) =>
+      write ? { ok: false, reason: 'FORM_HIDDEN' } : fill(target, origin, mode, write, first, second);
+    expect((await controller.handle({ type: 'write-confirm', instance: A, token: outcome.proposal.token })).outcome)
+      .toEqual({ kind: 'failed', code: 'GENERATED_NOT_FILLED' });
+    expect(app.instances.get(A)!.logins.some((l) => l.username === 'z')).toBe(true);
+  });
+
+  it('generate: no proposal on a page without a new-password field', async () => {
+    await readyWithLogins();
+    injector.result = { ok: false, reason: 'NO_NEW_PASSWORD_FIELD' };
+    expect((await controller.handle({ type: 'generate-prepare' })).outcome).toEqual({ kind: 'failed',
+      code: 'NO_NEW_PASSWORD_FIELD' });
+    expect((await controller.handle({ type: 'generate', instance: A, username: 'z', options: OPTIONS })).outcome)
+      .toEqual({ kind: 'failed', code: 'NO_NEW_PASSWORD_FIELD' });
+    expect(app.requests.filter((r) => r.type === 'generate')).toHaveLength(0);
+  });
+
+  it('cancel drops the proposal at the app', async () => {
+    await readyWithLogins();
+    injector.result = { ok: true, username: true, password: true, code: false, values: { username: 'q', password: 'w' } };
+    const outcome = (await controller.handle({ type: 'save', instance: A })).outcome!;
+    if (outcome.kind !== 'proposal') throw new Error(outcome.kind);
+    expect((await controller.handle({ type: 'write-cancel', instance: A, token: outcome.proposal.token })).outcome)
+      .toEqual({ kind: 'done', what: 'cancelled' });
+    expect(app.proposals.size).toBe(0);
+  });
+});

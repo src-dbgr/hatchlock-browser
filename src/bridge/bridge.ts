@@ -8,7 +8,7 @@
  * a secret answer is handed to the caller, which wipes it after the fill.
  */
 
-import type { CandidateView, PageInfo, VaultView } from '../shared/messages';
+import type { CandidateView, GenerateOptions, PageInfo, ProposalView, VaultView } from '../shared/messages';
 import { lookalikeOf } from '../shared/origin';
 import { fromBase64, importPairingKey } from './crypto';
 import type { PairingStore } from './pairing-store';
@@ -93,6 +93,35 @@ export function parseCandidates(instance: string, message: Message, pageHost: st
   const lookalike = candidates.length === 0 ? lookalikeOf(message.lookalike, pageHost) : null;
   return { instance, vault, candidates, truncated: message.truncated === true, lookalike };
 }
+
+const TOKEN = /^[A-Za-z0-9_-]{22}$/;
+
+/** Checks a `proposal` answer for the request of `kind` on the page `pageHost`; anything malformed is PROTOCOL. */
+export function parseProposal(instance: string, message: Message, kind: 'save' | 'generate',
+  pageHost: string): ProposalView {
+  const token = text(message.token, 22);
+  const title = text(message.title, 1000);
+  const username = text(message.username, 256);
+  const host = text(message.host, 253);
+  if (message.type !== 'proposal' || token === null || !TOKEN.test(token) || message.kind !== kind
+    || (message.action !== 'create' && message.action !== 'update') || title === null || username === null
+    || host !== pageHost) {
+    throw new BridgeFailure(PROTOCOL);
+  }
+  let lookalike: string | null = null;
+  const l = message.lookalike;
+  if (l !== undefined) {
+    const site = typeof l === 'object' && l !== null ? text((l as Record<string, unknown>).host, 253) : null;
+    if (site === null || (l as Record<string, unknown>).kind !== 'weak') {
+      throw new BridgeFailure(PROTOCOL);
+    }
+    lookalike = site;
+  }
+  return { instance, token, kind, action: message.action, title, username, host, lookalike };
+}
+
+/** What the app did with a save; an unchanged password is answered `updated` (the app shows it as unchanged). */
+export type SaveResult = 'created' | 'updated';
 
 export class Bridge {
   private relay: RelayPort | null = null;
@@ -325,6 +354,80 @@ export class Bridge {
       session.end();
       throw new BridgeFailure(PROTOCOL);
     }
+  }
+
+  // ------------------------------------------------------------------ writes (concept 9)
+
+  /**
+   * `save` (a request frame): the username in the head, the password as bytes, wiped here once sealed. Resolves
+   * with the app's proposal; nothing is written yet.
+   */
+  async save(session: Session, page: PageInfo, username: string, password: Uint8Array): Promise<ProposalView> {
+    const answer = await session.requestWithValue({ type: 'save', scheme: page.scheme, host: page.host,
+      port: page.port, username }, password);
+    return this.proposal(session, answer, 'save', page);
+  }
+
+  /** `generate`: the app's proposal for a new password on this page (the defaults of the app without options). */
+  async generate(session: Session, page: PageInfo, username: string,
+    options: GenerateOptions): Promise<ProposalView> {
+    const extra = options.mode === 'words' ? { words: options.words }
+      : { length: options.length, classes: options.classes };
+    const answer = await session.request({ type: 'generate', scheme: page.scheme, host: page.host, port: page.port,
+      username, ...extra });
+    return this.proposal(session, answer, 'generate', page);
+  }
+
+  private proposal(session: Session, answer: SealedAnswer, kind: 'save' | 'generate',
+    page: PageInfo): ProposalView {
+    const message = json(session, answer);
+    throwIfError(message);
+    try {
+      return parseProposal(session.instance, message, kind, page.host);
+    } catch (e) {
+      session.end();
+      throw e;
+    }
+  }
+
+  /** `write.confirm` of a save: what the app did. */
+  async confirmSave(session: Session, page: PageInfo, token: string): Promise<SaveResult> {
+    const message = json(session, await session.request({ type: 'write.confirm', token, scheme: page.scheme,
+      host: page.host, port: page.port }));
+    throwIfError(message);
+    const action = message.action;
+    if (message.type !== 'saved' || (action !== 'created' && action !== 'updated')) {
+      session.end();
+      throw new BridgeFailure(PROTOCOL);
+    }
+    return action;
+  }
+
+  /**
+   * `write.confirm` of a generate: the app has written the login and answers its new password as a secret frame;
+   * the caller must call `wipe()` as soon as it has filled it.
+   */
+  async confirmGenerate(session: Session, page: PageInfo,
+    token: string): Promise<Extract<SealedAnswer, { kind: 'secret' }>> {
+    const answer = await session.request({ type: 'write.confirm', token, scheme: page.scheme, host: page.host,
+      port: page.port });
+    if (answer.kind === 'json') {
+      throwIfError(answer.message);
+      session.end();
+      throw new BridgeFailure(PROTOCOL);
+    }
+    if (answer.secret.what !== 'password') {
+      answer.wipe();
+      session.end();
+      throw new BridgeFailure(PROTOCOL);
+    }
+    return answer;
+  }
+
+  /** `write.cancel`: the app drops the proposal (and the password it held). */
+  async cancelWrite(session: Session, token: string): Promise<void> {
+    const message = json(session, await session.request({ type: 'write.cancel', token }));
+    throwIfError(message);
   }
 
   // ------------------------------------------------------------------ pairing

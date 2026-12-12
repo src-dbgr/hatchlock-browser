@@ -174,6 +174,26 @@ describe('popup: axe finds nothing in any state, in either language', () => {
           .toBe('true'));
         expect(await violations()).toEqual([]);
       });
+
+    it(`${locale}: the generate form and a proposal waiting for confirmation`, async () => {
+      const time = clock();
+      await openPopup(locale, readyView([candidate()]), (r) => r.type === 'generate-prepare'
+        ? { outcome: { kind: 'generate-form', username: 'ann' } }
+        : r.type === 'generate' ? { outcome: { kind: 'proposal', proposal: { instance: A, token: 'T'.repeat(22),
+          kind: 'generate', action: 'update', title: 'Example', username: 'ann', host: 'example.com',
+          lookalike: 'example.org' } } } : {}, time);
+      expect(await violations()).toEqual([]);
+      time.advance(600);
+      fireEvent.click(screen.getByRole('button', { name: t('action_generate') }));
+      await screen.findByLabelText(t('generate_username'));
+      expect(await violations()).toEqual([]);
+      expectNoRawKeys();
+      time.advance(600);
+      fireEvent.click(screen.getByRole('button', { name: t('action_generateSubmit') }));
+      await screen.findByRole('button', { name: t('action_confirm') });
+      expect(await violations()).toEqual([]);
+      expectNoRawKeys();
+    });
   }
 });
 
