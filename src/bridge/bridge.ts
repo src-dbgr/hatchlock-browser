@@ -113,7 +113,8 @@ export function parseCandidates(instance: string, message: Message, pageHost: st
       health: parseHealth(c.health, c.reprompt) };
   });
   const lookalike = candidates.length === 0 ? lookalikeOf(message.lookalike, pageHost) : null;
-  return { instance, vault, candidates, truncated: message.truncated === true, lookalike };
+  return { instance, vault, candidates, truncated: message.truncated === true, lookalike,
+    ...(message.healthUnavailable === true ? { healthUnavailable: true } : {}) };
 }
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;

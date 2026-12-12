@@ -607,7 +607,7 @@ describe('the password check of a login', () => {
       'Over a year old', 'Found in a leak']);
     answer = () => ({ outcome: { kind: 'done', what: 'health-shown' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open in Hatchlock' }));
-    await screen.findByText('Hatchlock opened its password health check at this login.');
+    await screen.findByText('Asked Hatchlock to show its password check for this login.');
     expect(requests.at(-1)).toEqual({ type: 'open-health', instance: A, ref: 'ref-1' });
   });
 
@@ -615,6 +615,12 @@ describe('the password check of a login', () => {
     await open(readyView([candidate(), candidate({ ref: 'ref-2', reprompt: true, health: ['weak'] })]));
     expect(screen.queryByRole('list', { name: 'Password health' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Open in Hatchlock' })).toBeNull();
+  });
+
+  it('says when the app could not check the passwords', async () => {
+    await open(readyView([candidate()], { vaults: [{ instance: A, vault: 'Personal', candidates: [candidate()],
+      truncated: false, lookalike: null, healthUnavailable: true }] }));
+    expect(screen.getByText('Passwords not checked: open Check passwords in Hatchlock.')).toBeTruthy();
   });
 
   it('says why the app could not be opened', async () => {

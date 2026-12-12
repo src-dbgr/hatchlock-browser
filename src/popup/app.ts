@@ -1043,6 +1043,9 @@ export class Popup {
       // a sub-heading of the vault's heading, or the first heading level below the popup's title (no skipped level)
       section.append(el(named ? 'h3' : 'h2', t('vault_otherAddresses'), 'subheading'), this.list(site, pageHost));
     }
+    if (vault.healthUnavailable === true && vault.candidates.some((c) => !c.reprompt)) {
+      section.append(el('p', t('health_notChecked'), 'muted'));
+    }
     if (vault.truncated) {
       section.append(el('p', t('vault_truncated'), 'muted'));
     }

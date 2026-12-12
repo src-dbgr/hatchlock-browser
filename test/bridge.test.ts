@@ -785,6 +785,15 @@ describe('the password check of a candidate ("health")', () => {
     }
   });
 
+  it('takes healthUnavailable only as true, and nothing else from it', () => {
+    const view = (value: unknown) => parseCandidates(A, { type: 'candidates', vault: 'Personal', candidates: [item],
+      healthUnavailable: value }, 'example.com');
+    expect(view(true).healthUnavailable).toBe(true);
+    for (const value of [false, 'true', 1, null, undefined, {}]) {
+      expect(view(value).healthUnavailable).toBeUndefined();
+    }
+  });
+
   it('never has flags for a re-prompt login', () => {
     expect(parse(['weak', 'breached'], { reprompt: true })).toEqual([]);
     expect(parseHealth(['weak'], true)).toEqual([]);

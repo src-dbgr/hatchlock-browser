@@ -393,8 +393,11 @@
   "action_openHealth": {
     "message": "Open in Hatchlock"
   },
+  "health_notChecked": {
+    "message": "Passwords not checked: open Check passwords in Hatchlock."
+  },
   "notice_healthShown": {
-    "message": "Hatchlock opened its password health check at this login."
+    "message": "Asked Hatchlock to show its password check for this login."
   },
   "confirm_fill": {
     "message": "Fill the login of $FROM$ into $TO$?",

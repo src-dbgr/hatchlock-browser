@@ -56,7 +56,9 @@ section "Browser bridge" (the protocol).
     and *Found in a leak* (the last only after you checked a leak list file in the app during this
     unlock), and *Open in Hatchlock*, which opens the app's password check at that login. Only these
     flags come from the app: never a password, a hash, a score or how many other entries share it; and
-    none for a login protected by re-prompt.
+    none for a login protected by re-prompt, nor for a password the extension saved or generated until you run
+    the check in the app. When the app had no room to run the check, the popup says the passwords are not
+    checked.
   * *Save this login* (under *Save or generate*): reads the username and the password you typed into
     the visible form at this click (the same visibility checks as a fill; a confirmation field must
     match) and sends them to the app, which proposes a new login for this website or a new password

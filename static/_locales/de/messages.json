@@ -383,8 +383,11 @@
   "action_openHealth": {
     "message": "In Hatchlock öffnen"
   },
+  "health_notChecked": {
+    "message": "Passwörter nicht geprüft: Öffnen Sie «Passwörter prüfen» in Hatchlock."
+  },
   "notice_healthShown": {
-    "message": "Hatchlock hat «Passwörter prüfen» bei diesem Login geöffnet."
+    "message": "Hatchlock wurde gebeten, die Passwortprüfung für dieses Login zu zeigen."
   },
   "confirm_fill": {
     "message": "Das Login von $FROM$ in $TO$ ausfüllen?",

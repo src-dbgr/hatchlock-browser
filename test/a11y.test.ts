@@ -143,6 +143,8 @@ const POPUP_STATES: readonly [string, View][] = [
   ['code offer, no username', readyView([candidate({ hasTotp: true, username: '' })],
     { codeOffer: { instance: A, ref: 'ref-1' } })],
   ['unsupported page', readyView([], { page: null, pageProblem: 'unsupported' })],
+  ['passwords not checked', readyView([candidate()], { vaults: [{ instance: A, vault: 'Personal',
+    candidates: [candidate()], truncated: false, lookalike: null, healthUnavailable: true }] })],
   ['password check badges', readyView([candidate({ health: ['weak', 'reused', 'old', 'breached'], hasTotp: true }),
     candidate({ ref: 'ref-2', title: '', username: '', match: 'site', matchedHost: 'login.example.com',
       health: ['old'] })])],

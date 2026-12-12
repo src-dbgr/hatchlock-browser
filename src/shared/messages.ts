@@ -42,6 +42,8 @@ export interface VaultView {
   readonly vault: string;
   readonly candidates: readonly CandidateView[];
   readonly truncated: boolean;
+  /** The app could not run its password check for this vault (no room): the popup says "not checked". */
+  readonly healthUnavailable?: boolean;
   /**
    * Only without candidates: the registrable domain (ASCII) of a saved login that the page resembles without
    * being it, and how strongly (concept 6.4). A warning or a notice, never something to fill.
