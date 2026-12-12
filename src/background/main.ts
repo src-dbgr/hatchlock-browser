@@ -13,6 +13,7 @@ import { NATIVE_HOST, TARGET, extensionApi } from '../shared/env';
 import { browserName, callerOf } from '../shared/origin';
 import { SETTINGS_KEY, loadSettings } from '../shared/settings';
 import { Controller } from './controller';
+import { RecentFills } from './recent';
 import { InlineOpener, InlineRegistration, isFromInlineScript, type InlineApis } from './inline';
 import { injector, listen, perUi, type Scripting } from './wiring';
 
@@ -44,9 +45,21 @@ const bridge = new Bridge({
 });
 const inject = injector(api.scripting as unknown as Scripting, TARGET);
 const name = browserName(TARGET, brands, brave);
+// the logins just filled, per tab, in memory only: shared by every UI, so the popup or the inline menu's window
+// that opens on the code page offers the code of the login another one filled
+const recent = new RecentFills();
+api.tabs.onRemoved.addListener((tabId) => {
+  recent.forget(tabId);
+});
+api.tabs.onUpdated.addListener((tabId, change) => {
+  // without the tabs permission the new address is not always given: the tab is asked; unreadable ends the memory
+  if (change.url !== undefined || change.status === 'loading') {
+    void recent.navigated(tabId, change.url, async () => (await api.tabs.get(tabId)).url);
+  }
+});
 // one controller per UI (toolbar popup, options page, each extension window): a Fill acts on the tab that UI viewed
 const controllers = perUi(() => new Controller(bridge, { get: (tabId) => api.tabs.get(tabId) }, inject, name,
-  () => loadSettings(api.storage.local)));
+  () => loadSettings(api.storage.local), recent));
 
 // ------------------------------------------------------------------ the inline menu (concept 7.4)
 

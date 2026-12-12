@@ -26,7 +26,10 @@ export interface Settings {
    * permission is granted (`inlineMenuActive`).
    */
   readonly inlineMenu: boolean;
-  /** Stored for copying the one-time code after a login was filled; takes effect when that feature lands. */
+  /**
+   * After *Fill* of a login with a one-time code, the background asks the app to copy that code (the app clears the
+   * clipboard after 20 s). Off by default. Needs `fillCodes`; a `site` match only with the fill's confirmation.
+   */
   readonly copyCodeAfterFill: boolean;
   /** Stored for filling cards; takes effect when that feature lands. */
   readonly cards: boolean;

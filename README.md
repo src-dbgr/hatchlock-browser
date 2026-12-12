@@ -31,6 +31,16 @@ section "Browser bridge" (the protocol).
     main button: a copy reaches the whole system's clipboard (other programs, a clipboard history or
     sync) for up to 20 seconds, and the app clears it at once when it locks. *Fill code* writes the
     code into a field marked `autocomplete="one-time-code"`.
+  * **The code after the login:** when you fill a login that has a one-time code, the background
+    remembers which login it was, for that tab and origin, in memory only (never in storage, never a
+    secret). When you open the popup (or the menu inside the page opens Hatchlock) on the next page of
+    that site and it has a one-time-code field, that login comes first, with *Fill code* as its main
+    button: one click (after the usual 600 ms), no choosing again; nothing is filled without the click.
+    The memory ends after 5 minutes, when the tab closes or loads a page of another origin (or one
+    whose address the extension may no longer read), when the code was filled, and when the session
+    ends (a lock, *Disconnect*, the app forgetting it). The app gives every lookup new handles, so the
+    login is found again by its title, username, matched host and kind of match; if two logins of the
+    vault look the same, nothing is offered.
   * A page without logins that resembles a saved site gets, instead of "No logins", a warning that
     names both hosts (with the punycode of a confusable one) when the resemblance is strong (a
     homograph, `github.com.evil.example`, `paypal.secure-login.com`): "This is not github.com"; or a
@@ -84,8 +94,15 @@ section "Browser bridge" (the protocol).
     the menu off gives the permission back, and buttons already shown in open pages go away. It appears in pages
     opened or reloaded after turning it on. (Earlier versions saved this switch as on without offering the menu;
     that stored value is read as off.)
-  * *Coming later*: *Copy the one-time code after filling a login* (off), *Cards* (on), *Identities* (on). They
-    are saved now and take effect when those features arrive; today they change nothing.
+  * *Copy the one-time code after filling a login* (off by default). On, right after *Fill* of a login
+    with a code the background asks the **app** to copy that code (`copy` with `totp`, as *Copy code*;
+    the app clears the clipboard after 20 seconds), and the popup stays open to say so, with how long the
+    code is valid, or why it was not copied (the fill stays done). It needs *Fill one-time codes*; a
+    login of another address of the site is copied only through the confirmation naming both hosts
+    that its *Fill* needed. The app releases at most one secret a second, so the copy waits a little
+    over a second after the fill's password; it counts against the app's budgets like *Copy code*.
+  * *Coming later*: *Cards* (on), *Identities* (on). They are saved now and take effect when those
+    features arrive; today they change nothing.
   * *Appearance*: automatic (follows the system's light or dark mode, the default), dark or light, for the popup
     and the settings page.
   * *Keyboard shortcut*: shows the current shortcut and how to change it (Chrome:

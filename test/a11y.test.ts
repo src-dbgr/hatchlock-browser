@@ -138,6 +138,10 @@ const POPUP_STATES: readonly [string, View][] = [
   ['weak lookalike', readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
     lookalike: weak }] })],
   ['lookup problem', readyView([], { lookupProblem: 'CONFIRM_IN_APP' })],
+  ['code offer after a fill', readyView([candidate({ hasTotp: true }), candidate({ ref: 'ref-2', title: '', username: '',
+    hasTotp: true })], { codeOffer: { instance: A, ref: 'ref-1' } })],
+  ['code offer, no username', readyView([candidate({ hasTotp: true, username: '' })],
+    { codeOffer: { instance: A, ref: 'ref-1' } })],
   ['unsupported page', readyView([], { page: null, pageProblem: 'unsupported' })],
 ];
 
@@ -192,6 +196,28 @@ describe('popup: axe finds nothing in any state, in either language', () => {
       time.advance(600);
       fireEvent.click(screen.getByRole('button', { name: t('action_copyPassword') }));
       await screen.findByText(t('notice_copiedPassword'));
+      expect(await violations()).toEqual([]);
+      expectNoRawKeys();
+    });
+
+    it(`${locale}: a fill whose code the app copied, and one whose code it did not`, async () => {
+      const time = clock();
+      let copied = true;
+      await openPopup(locale, readyView([candidate({ hasTotp: true })]), (r) => r.type === 'fill'
+        ? { outcome: { kind: 'done', what: 'filled', code: copied ? { copied: true, period: 30, remaining: 9 }
+          : { copied: false, code: 'CONFIRM_IN_APP' } } }
+        : {}, time);
+      time.advance(600);
+      fireEvent.click(screen.getByRole('button', { name: t('action_fill') }));
+      await screen.findByText(t('notice_filledCodeCopied'));
+      expect(screen.getByText(t('code_validFor', { seconds: 9 }))).toBeTruthy();
+      expect(await violations()).toEqual([]);
+      expectNoRawKeys();
+      copied = false;
+      time.advance(600);
+      fireEvent.click(screen.getByRole('button', { name: t('action_fill') }));
+      await screen.findByText(t('notice_filledCodeNotCopied', { reason: t('err_confirmInApp') }));
+      expect(screen.getByRole('alert').textContent).toContain(t('err_confirmInApp'));
       expect(await violations()).toEqual([]);
       expectNoRawKeys();
     });
