@@ -148,6 +148,18 @@ const POPUP_STATES: readonly [string, View][] = [
   ['password check badges', readyView([candidate({ health: ['weak', 'reused', 'old', 'breached'], hasTotp: true }),
     candidate({ ref: 'ref-2', title: '', username: '', match: 'site', matchedHost: 'login.example.com',
       health: ['old'] })])],
+  ['cards and identities', readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+    lookalike: null, itemsTruncated: true,
+    cards: [{ instance: A, ref: 'c1', kind: 'card', title: 'Visa private', brand: 'Visa', last4: '1111', reprompt: false },
+      { instance: A, ref: 'c2', kind: 'card', title: '', brand: '', last4: '', reprompt: true }],
+    identities: [{ instance: A, ref: 'i1', kind: 'identity', title: 'Home', brand: '', last4: '', reprompt: false }] }] })],
+  ['cards and identities with logins, two vaults', readyView([], { vaults: [
+    { instance: A, vault: 'Personal', candidates: [candidate()], truncated: false, lookalike: null,
+      cards: [{ instance: A, ref: 'c1', kind: 'card', title: 'Visa', brand: 'Visa', last4: '1111', reprompt: false }] },
+    { instance: 'b', vault: 'Work', candidates: [], truncated: false, lookalike: null,
+      cards: [{ instance: 'b', ref: 'c2', kind: 'card', title: 'Corporate', brand: '', last4: '2222', reprompt: true }],
+      identities: [{ instance: 'b', ref: 'i1', kind: 'identity', title: 'Office', brand: '', last4: '',
+        reprompt: false }] }] })],
 ];
 
 describe('popup: axe finds nothing in any state, in either language', () => {

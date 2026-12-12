@@ -18,19 +18,28 @@ interface FillCall {
   write: boolean;
   first: string;
   second: string;
+  values?: Readonly<Record<string, string>>;
 }
 
 class FakeInjector implements Injector {
   origin: string | null = 'https://example.com';
   result: FillResult = { ok: true, username: true, password: true, code: false };
   calls: FillCall[] = [];
+  /** What the page's `forms` check finds (it writes nothing; counted in `looks`, not in `calls`). */
+  forms = { card: false, identity: false };
+  looks = 0;
 
   async probe(tabId: number) {
     return this.origin === null ? null : { origin: this.origin, target: { tabId, frameId: 0, documentId: 'doc-1' } };
   }
 
-  async fill(target: InjectTarget, origin: string, mode: FillMode, write: boolean, first: string, second: string) {
-    this.calls.push({ target, origin, mode, write, first, second });
+  async fill(target: InjectTarget, origin: string, mode: FillMode, write: boolean, first: string, second: string,
+    values?: Readonly<Record<string, string>>): Promise<FillResult | null> {
+    if (mode === 'forms') {
+      this.looks += 1;
+      return { ok: true, username: false, password: false, code: false, forms: this.forms };
+    }
+    this.calls.push({ target, origin, mode, write, first, second, ...(values === undefined ? {} : { values }) });
     return this.result;
   }
 }
@@ -337,6 +346,7 @@ describe('the switches of the options page', () => {
 
   it('reads the settings for every click, so a change applies to the next one', async () => {
     const [exact] = await ready();
+    settingsReads = 0; // the view reads them too (cards and identities)
     settings = { ...DEFAULT_SETTINGS, fillLogins: false };
     expect((await controller.handle({ type: 'fill', instance: A, ref: exact!.ref, confirmed: false })).outcome)
       .toEqual({ kind: 'failed', code: 'FILL_LOGINS_OFF' });

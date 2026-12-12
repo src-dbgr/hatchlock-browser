@@ -630,3 +630,58 @@ describe('the password check of a login', () => {
     await waitFor(() => expect(document.querySelector('[role="alert"]')?.textContent ?? '').not.toBe(''));
   });
 });
+
+describe('cards and identities (concept 5.7)', () => {
+  const visa = { instance: A, ref: 'c1', kind: 'card' as const, title: 'Visa private', brand: 'Visa', last4: '1111',
+    reprompt: false };
+  const corporate = { instance: A, ref: 'c2', kind: 'card' as const, title: 'Corporate', brand: '', last4: '',
+    reprompt: true };
+  const home = { instance: A, ref: 'i1', kind: 'identity' as const, title: 'Home', brand: '', last4: '',
+    reprompt: false };
+
+  function withItems(): View {
+    return readyView([], { vaults: [{ instance: A, vault: 'Personal', candidates: [], truncated: false,
+      lookalike: null, cards: [visa, corporate], identities: [home] }] });
+  }
+
+  it('lists cards and identities under their own headings, display data only', async () => {
+    await open(withItems());
+    expect(screen.getByRole('heading', { name: 'Payment cards' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Identities' })).toBeTruthy();
+    expect(screen.getByText('Visa ending in 1111')).toBeTruthy();
+    expect(screen.getAllByText('Protected')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Fill' })).toHaveLength(3);
+  });
+
+  it('Fill sends only the item\'s ref, and the popup closes after the fill', async () => {
+    await open(withItems());
+    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
+    const fill = screen.getAllByRole('button', { name: 'Fill' })[2]!;
+    expect((fill.getAttribute('aria-describedby') ?? '').length).toBeGreaterThan(0);
+    fireEvent.click(fill);
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(requests.at(-1)).toEqual({ type: 'fill-item', instance: A, ref: 'i1' });
+  });
+
+  it('says why a fill was refused, and offers the app or the settings where they help', async () => {
+    await open(withItems());
+    answer = () => ({ outcome: { kind: 'failed', code: 'ITEM_REPROMPT' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fill' })[1]!);
+    await screen.findByText(/master passphrase in the Hatchlock app/);
+    expect(screen.getByRole('button', { name: 'Open Hatchlock' })).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'failed', code: 'CARDS_OFF' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Fill' })[0]!);
+    await screen.findByText('Filling cards is turned off in the settings of this extension.');
+    expect(screen.getByRole('button', { name: 'Open settings' })).toBeTruthy();
+    for (const code of ['NO_VALUE', 'NO_FORM_FIELDS', 'FORM_CHOOSE', 'CARD_NOT_SECURE', 'ITEM_LOOKALIKE',
+      'IDENTITIES_OFF']) {
+      expect(messageOf(code), code).not.toMatch(/could not do this/);
+    }
+  });
+
+  it('shows nothing of them without items', async () => {
+    await open(readyView([candidate()]));
+    expect(screen.queryByRole('heading', { name: 'Payment cards' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Identities' })).toBeNull();
+  });
+});

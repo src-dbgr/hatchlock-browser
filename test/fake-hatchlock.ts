@@ -18,6 +18,17 @@ export interface FakeLogin {
   health?: unknown;
 }
 
+/** A card or an identity (concept 5.7): what `items` lists, and the parts `values` gives. */
+export interface FakeItem {
+  kind: 'card' | 'identity';
+  title: string;
+  brand?: string;
+  last4?: string;
+  reprompt?: boolean;
+  /** The value of each part (autocomplete token) the entry has. */
+  values: Record<string, string>;
+}
+
 export interface FakeInstance {
   handle: string;
   state: 'LOCKED' | 'UNLOCKED';
@@ -34,6 +45,10 @@ export interface FakeInstance {
   healthError?: string;
   /** Answers every `pick` with this error (PICK_BUSY, LOOKALIKE …). */
   pickError?: string;
+  /** Cards and identities. */
+  items?: FakeItem[];
+  /** Answers every `items` with this error. */
+  itemsError?: string;
   /** Answers nothing (a hung instance). */
   silent?: boolean;
   /** Answers after this many milliseconds (a slow instance). */
@@ -81,6 +96,7 @@ interface Session {
   sent: number;
   received: number;
   refs: Map<string, { login: FakeLogin; origin: string }>;
+  itemRefs: Map<string, { item: FakeItem; origin: string }>;
 }
 
 /** One connection of the relay to one instance: the app's side of the bridge protocol. */
@@ -154,7 +170,7 @@ class AppConnection {
     if (app.rogue) {
       mac = randomBytes(32);
     }
-    this.session = { kenc, pairingId: String(m.pairingId), sent: 0, received: 0, refs: new Map() };
+    this.session = { kenc, pairingId: String(m.pairingId), sent: 0, received: 0, refs: new Map(), itemRefs: new Map() };
     app.sessionsOpened++;
     return { type: 'hello', nonce: na.toString('base64'), mac: mac.toString('base64') };
   }
@@ -338,6 +354,69 @@ class AppConnection {
         if (Object.keys(request).length !== 4) return this.seal(json(err('BAD_REQUEST')));
         if (this.instance.pickError !== undefined) return this.seal(json(err(this.instance.pickError)));
         return this.seal(json({ type: 'pick.pending', expires: '2026-12-10T10:02:00Z' }));
+      case 'items': {
+        if (Object.keys(request).length !== 5 || !Array.isArray(request.kinds)) {
+          return this.seal(json(err('BAD_REQUEST')));
+        }
+        if (this.instance.itemsError !== undefined) return this.seal(json(err(this.instance.itemsError)));
+        const kinds = request.kinds as string[];
+        if (kinds.includes('card') && request.scheme !== 'https') return this.seal(json(err('NOT_SECURE')));
+        const answer: Msg = { type: 'items', vault: this.instance.vault };
+        for (const kind of ['card', 'identity'] as const) {
+          if (!kinds.includes(kind)) continue;
+          answer[kind === 'card' ? 'cards' : 'identities'] = (this.instance.items ?? []).filter((i) => i.kind === kind)
+            .slice(0, 10).map((item) => {
+              const ref = randomBytes(16).toString('base64url');
+              session.itemRefs.set(ref, { item, origin });
+              return { ref, title: item.title, ...(kind === 'card' && item.brand !== undefined ? { brand: item.brand } : {}),
+                ...(kind === 'card' && item.last4 !== undefined ? { last4: item.last4 } : {}),
+                reprompt: item.reprompt === true };
+            });
+        }
+        return this.seal(json(answer));
+      }
+      case 'values': {
+        if (Object.keys(request).length !== 6 || !Array.isArray(request.parts)) {
+          return this.seal(json(err('BAD_REQUEST')));
+        }
+        const ref = session.itemRefs.get(String(request.ref));
+        if (ref === undefined || ref.origin !== origin) return this.seal(json(err('NOT_FOUND')));
+        if (ref.item.kind === 'card' && request.scheme !== 'https') return this.seal(json(err('NOT_SECURE')));
+        if (ref.item.reprompt === true) return this.seal(json(err('REPROMPT')));
+        if (this.instance.secretError !== undefined) return this.seal(json(err(this.instance.secretError)));
+        const parts = (request.parts as string[]).filter((p) => Object.hasOwn(ref.item.values, p));
+        if (parts.length === 0) return this.seal(json(err('NO_VALUE')));
+        this.app.valuesAsked.push([...(request.parts as string[])]);
+        const body = Buffer.concat(parts.map((p) => {
+          const name = ascii(p);
+          const value = Buffer.from(ref.item.values[p]!, 'utf8');
+          const out = Buffer.alloc(8 + name.length + value.length);
+          out.writeUInt32BE(name.length, 0);
+          name.copy(out, 4);
+          out.writeUInt32BE(value.length, 4 + name.length);
+          value.copy(out, 8 + name.length);
+          return out;
+        }));
+        const extra = this.app.extraPart === null ? Buffer.alloc(0) : (() => {
+          const name = ascii(this.app.extraPart);
+          const value = Buffer.from('1234', 'utf8');
+          const out = Buffer.alloc(8 + name.length + value.length);
+          out.writeUInt32BE(name.length, 0);
+          name.copy(out, 4);
+          out.writeUInt32BE(value.length, 4 + name.length);
+          value.copy(out, 8 + name.length);
+          return out;
+        })();
+        const what = ascii(this.app.wrongWhat ? 'other' : ref.item.kind);
+        const value = Buffer.concat([body, extra]);
+        const out = Buffer.alloc(9 + what.length + value.length);
+        out[0] = 0;
+        out.writeUInt32BE(what.length, 1);
+        what.copy(out, 5);
+        out.writeUInt32BE(value.length, 5 + what.length);
+        value.copy(out, 9 + what.length);
+        return this.seal(out);
+      }
       case 'health.show': {
         if (Object.keys(request).length !== 5) return this.seal(json(err('BAD_REQUEST')));
         const ref = session.refs.get(String(request.ref));
@@ -529,6 +608,10 @@ export class FakeHatchlock {
   readonly connections: AppConnection[] = [];
   readonly requests: Msg[] = [];
   readonly copied: string[] = [];
+  /** The parts of every `values` request, as asked. */
+  readonly valuesAsked: string[][] = [];
+  /** A part the app adds to a `values` answer that was not asked for (a misbehaving app). */
+  extraPart: string | null = null;
   /** Writes (concept 9): whether the pairing may save, the proposals waiting, what was received and generated. */
   writeScope = true;
   writeError: string | null = null;

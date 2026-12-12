@@ -8,8 +8,9 @@ import type { Bridge, Connection } from '../bridge/bridge';
 import { BridgeFailure, HOST_EXITED, NO_HOST, PROTOCOL } from '../bridge/relay';
 import type { FillMode, FillResult } from '../page/inject';
 import {
-  MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer, type CopyWhat, type GenerateOptions, type Outcome, type PageInfo, type PageProblem,
-  type ProposalView, type Request, type Response, type VaultView, type View,
+  MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer, type CopyWhat, type GenerateOptions,
+  type ItemKind, type ItemView, type Outcome, type PageInfo, type PageProblem, type ProposalView, type Request,
+  type Response, type VaultView, type View,
 } from '../shared/messages';
 import { pageOf, type BrowserName } from '../shared/origin';
 import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
@@ -18,6 +19,17 @@ import { RecentFills } from './recent';
 /** The refusals of the settings' switches (options page): nothing is asked of the app or the page. */
 export const FILL_LOGINS_OFF = 'FILL_LOGINS_OFF';
 export const FILL_CODES_OFF = 'FILL_CODES_OFF';
+/** The switches *Cards* and *Identities* (options page) refused a fill of one. */
+export const CARDS_OFF = 'CARDS_OFF';
+export const IDENTITIES_OFF = 'IDENTITIES_OFF';
+
+/** The codes of a card's or an identity's fill whose login wording would mislead, as the popup names them. */
+const ITEM_CODES: Readonly<Record<string, string>> = {
+  NOT_SECURE: 'CARD_NOT_SECURE',
+  LOOKALIKE: 'ITEM_LOOKALIKE',
+  NO_FORM: 'FORM_CHOOSE',
+  REPROMPT: 'ITEM_REPROMPT',
+};
 /** No picker for a page that imitates a saved site (the app's bare LOOKALIKE to `pick`, or the view's warning). */
 export const PICK_LOOKALIKE = 'PICK_LOOKALIKE';
 
@@ -41,7 +53,7 @@ export interface Injector {
   /** Injects the probe into the tab's top frame; null if the page does not allow it (browser pages, the store). */
   probe(tabId: number): Promise<{ readonly origin: string; readonly target: InjectTarget } | null>;
   fill(target: InjectTarget, expectedOrigin: string, mode: FillMode, write: boolean, first: string,
-    second: string): Promise<FillResult | null>;
+    second: string, values?: Readonly<Record<string, string>>): Promise<FillResult | null>;
 }
 
 interface Current {
@@ -49,6 +61,8 @@ interface Current {
   readonly page: PageInfo;
   readonly target: InjectTarget;
   readonly candidates: ReadonlyMap<string, CandidateView>;
+  /** The cards and identities offered for the page's form (concept 5.7). */
+  readonly items: ReadonlyMap<string, ItemView>;
   /** A vault said that the page imitates a saved site (strong): nothing is offered there, not even a picker. */
   readonly imitation: boolean;
 }
@@ -160,6 +174,8 @@ export class Controller {
         return { outcome: await this.pick(request.instance) };
       case 'open-health':
         return { outcome: await this.openHealth(request.instance, request.ref) };
+      case 'fill-item':
+        return { outcome: await this.fillItem(request.instance, request.ref) };
     }
   }
 
@@ -241,17 +257,24 @@ export class Controller {
         lookupProblem ??= codeOf(e);
       }
     }
+    const imitation = vaults.some((v) => v.lookalike?.kind === 'strong');
+    if (!imitation) {
+      lookupProblem = await this.addItems(open.map((o) => o.session), page, probed.target, vaults) ?? lookupProblem;
+    }
     if (!retried && open.some(({ session }) => !session.alive)) {
       return this.view(tabId, true);
     }
     const candidates = new Map<string, CandidateView>();
+    const items = new Map<string, ItemView>();
     for (const vault of vaults) {
       for (const candidate of vault.candidates) {
         candidates.set(key(candidate.instance, candidate.ref), candidate);
       }
+      for (const item of [...vault.cards ?? [], ...vault.identities ?? []]) {
+        items.set(key(item.instance, item.ref), item);
+      }
     }
-    const imitation = vaults.some((v) => v.lookalike?.kind === 'strong');
-    this.current = { tabId, page, target: probed.target, candidates, imitation };
+    this.current = { tabId, page, target: probed.target, candidates, items, imitation };
     const codeOffer = await this.codeOffer(this.current);
     return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem,
       ...(codeOffer === null ? {} : { codeOffer }) };
@@ -277,6 +300,54 @@ export class Controller {
       return null;
     }
     return { instance: candidate.instance, ref: candidate.ref };
+  }
+
+  /**
+   * The cards and identities for the page's payment or address form (concept 5.7): only if the page has such a form
+   * (the `forms` check writes nothing), only the kinds whose switch is on, a card only on an https page, never on a
+   * page that imitates a saved site. Each vault's list goes into its view. Returns a lookup's failure, if any.
+   */
+  private async addItems(sessions: readonly NonNullable<Connection['session']>[], page: PageInfo, target: InjectTarget,
+    vaults: VaultView[]): Promise<string | null> {
+    const settings = await this.settings();
+    if (!settings.cards && !settings.identities) {
+      return null;
+    }
+    let forms: { readonly card: boolean; readonly identity: boolean } | undefined;
+    try {
+      const result = await this.injector.fill(target, page.origin, 'forms', false, '', '');
+      forms = result?.ok === true ? result.forms : undefined;
+    } catch {
+      forms = undefined;
+    }
+    const kinds: ItemKind[] = [];
+    if (forms?.card === true && settings.cards && page.scheme === 'https') {
+      kinds.push('card');
+    }
+    if (forms?.identity === true && settings.identities) {
+      kinds.push('identity');
+    }
+    if (kinds.length === 0) {
+      return null;
+    }
+    let problem: string | null = null;
+    for (const session of sessions) {
+      const index = vaults.findIndex((v) => v.instance === session.instance);
+      if (index < 0 || !session.alive) {
+        continue;
+      }
+      try {
+        const items = await this.bridge.items(session, page, kinds);
+        vaults[index] = { ...vaults[index]!, cards: items.cards, identities: items.identities,
+          ...(items.truncated ? { itemsTruncated: true } : {}) };
+      } catch (e) {
+        const code = codeOf(e);
+        if (code !== 'NOT_SECURE' && code !== 'LOOKALIKE') {
+          problem ??= code; // a refusal for this page is no problem to show: there is simply nothing to fill
+        }
+      }
+    }
+    return problem;
   }
 
   private noSession(connections: readonly Connection[]): View {
@@ -369,10 +440,13 @@ export class Controller {
     return result;
   }
 
-  private async write(current: Current, mode: FillMode, first: string, second: string): Promise<void> {
+  private async write(current: Current, mode: FillMode, first: string, second: string,
+    values?: Readonly<Record<string, string>>): Promise<void> {
     let result: FillResult | null;
     try {
-      result = await this.injector.fill(current.target, current.page.origin, mode, true, first, second);
+      result = values === undefined
+        ? await this.injector.fill(current.target, current.page.origin, mode, true, first, second)
+        : await this.injector.fill(current.target, current.page.origin, mode, true, first, second, values);
     } catch {
       result = null;
     }
@@ -493,6 +567,56 @@ export class Controller {
       return { kind: 'done', what: 'filled' };
     } catch (e) {
       return { kind: 'failed', code: codeOf(e) };
+    }
+  }
+
+  /**
+   * *Fill* of a card or an identity (concept 5.7): its switch must be on, a card only on an https page; the page's
+   * form is checked first (which fields, all checks of 7.3) and only the parts those fields need are asked for, so
+   * the app gives nothing else; then the fill script checks everything again and writes. The values are dropped.
+   */
+  private async fillItem(instance: string, ref: string): Promise<Outcome> {
+    try {
+      const current = this.current;
+      const item = current?.items.get(key(instance, ref));
+      if (current === null || item === undefined) {
+        throw new BridgeFailure('NOT_FOUND');
+      }
+      const settings = await this.settings();
+      if (item.kind === 'card' ? !settings.cards : !settings.identities) {
+        throw new BridgeFailure(item.kind === 'card' ? CARDS_OFF : IDENTITIES_OFF);
+      }
+      if (current.imitation) {
+        throw new BridgeFailure('LOOKALIKE');
+      }
+      const page = await this.onPage();
+      if (item.kind === 'card' && page.page.scheme !== 'https') {
+        throw new BridgeFailure('NOT_SECURE');
+      }
+      const session = this.sessionOf(instance);
+      const found = await this.check(page, item.kind);
+      const parts = found.parts ?? [];
+      if (parts.length === 0) {
+        throw new BridgeFailure('NO_FORM_FIELDS');
+      }
+      let values: Map<string, string> | null = await this.bridge.values(session, ref, page.page, item.kind, parts);
+      try {
+        const args: Record<string, string> = {};
+        for (const part of parts) {
+          const value = values.get(part);
+          if (value !== undefined) {
+            args[part] = value;
+          }
+        }
+        await this.write(page, item.kind, '', '', args);
+      } finally {
+        values.clear();
+        values = null;
+      }
+      return { kind: 'done', what: 'filled' };
+    } catch (e) {
+      const code = codeOf(e);
+      return { kind: 'failed', code: ITEM_CODES[code] ?? code };
     }
   }
 

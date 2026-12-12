@@ -478,12 +478,6 @@
   "options_inside": {
     "message": "Inside the page"
   },
-  "options_later": {
-    "message": "Coming later"
-  },
-  "options_laterNote": {
-    "message": "These features are not in this version yet. Your choice is saved now and applies when they arrive."
-  },
   "switch_fillLogins": {
     "message": "Fill logins"
   },
@@ -512,13 +506,13 @@
     "message": "Cards"
   },
   "switch_cardsHint": {
-    "message": "Offer payment cards for card forms."
+    "message": "Offer payment cards on https pages with a payment form. A card is filled only on your click and only into the fields marked for it; a protected card (new cards are) needs your master passphrase in the Hatchlock app for each fill."
   },
   "switch_identities": {
     "message": "Identities"
   },
   "switch_identitiesHint": {
-    "message": "Offer names and addresses for address forms."
+    "message": "Offer names, contact details and addresses on pages with an address or contact form. Only the fields the page has are filled, on your click."
   },
   "inline_denied": {
     "message": "The browser did not grant the permission to access websites, so the menu inside the page stays off."
@@ -773,5 +767,49 @@
   },
   "generate_defaults": {
     "message": "Preset to the Hatchlock app's defaults: 32 characters of every kind, or 6 words."
+  },
+  "err_cardsOff": {
+    "message": "Filling cards is turned off in the settings of this extension."
+  },
+  "err_identitiesOff": {
+    "message": "Filling identities is turned off in the settings of this extension."
+  },
+  "err_noValue": {
+    "message": "This entry has none of the details this form asks for."
+  },
+  "err_noFormFields": {
+    "message": "No payment or address fields found on this page."
+  },
+  "err_formChoose": {
+    "message": "This page has several forms. Click into the form you want to fill, then open Hatchlock again."
+  },
+  "err_cardNotSecure": {
+    "message": "Hatchlock fills cards only into https pages."
+  },
+  "err_itemLookalike": {
+    "message": "This page imitates a saved site. Hatchlock fills nothing here."
+  },
+  "items_cards": {
+    "message": "Payment cards"
+  },
+  "items_identities": {
+    "message": "Identities"
+  },
+  "item_cardEnding": {
+    "message": "ending in $LAST4$",
+    "placeholders": {
+      "last4": {
+        "content": "$1"
+      }
+    }
+  },
+  "items_truncated": {
+    "message": "Only the first 10 of each kind are listed."
+  },
+  "items_protectedHint": {
+    "message": "Protected: Hatchlock asks for your master passphrase in the app first."
+  },
+  "err_itemReprompt": {
+    "message": "This entry is protected: confirm it with your master passphrase in the Hatchlock app, then click again."
   }
 }

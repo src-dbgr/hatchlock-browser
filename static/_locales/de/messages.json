@@ -467,12 +467,6 @@
   "options_inside": {
     "message": "In der Seite"
   },
-  "options_later": {
-    "message": "Später verfügbar"
-  },
-  "options_laterNote": {
-    "message": "Diese Funktionen sind in dieser Version noch nicht enthalten. Ihre Wahl wird jetzt gespeichert und gilt, sobald sie verfügbar sind."
-  },
   "switch_fillLogins": {
     "message": "Logins ausfüllen"
   },
@@ -501,13 +495,13 @@
     "message": "Karten"
   },
   "switch_cardsHint": {
-    "message": "Zahlungskarten für Kartenformulare anbieten."
+    "message": "Zahlungskarten auf https-Seiten mit Zahlungsformular anbieten. Eine Karte wird nur auf Ihren Klick und nur in die dafür gekennzeichneten Felder ausgefüllt; eine geschützte Karte (neue Karten sind es) braucht für jedes Ausfüllen Ihr Master-Passwort in der Hatchlock-App."
   },
   "switch_identities": {
     "message": "Identitäten"
   },
   "switch_identitiesHint": {
-    "message": "Namen und Adressen für Adressformulare anbieten."
+    "message": "Namen, Kontaktangaben und Adressen auf Seiten mit Adress- oder Kontaktformular anbieten. Ausgefüllt werden nur die Felder, die die Seite hat, auf Ihren Klick."
   },
   "inline_denied": {
     "message": "Der Browser hat die Berechtigung für den Zugriff auf Websites nicht erteilt; das Menü in der Seite bleibt deshalb ausgeschaltet."
@@ -760,5 +754,49 @@
   },
   "generate_defaults": {
     "message": "Voreingestellt wie in der Hatchlock-App: 32 Zeichen aller Arten oder 6 Wörter."
+  },
+  "err_cardsOff": {
+    "message": "Das Ausfüllen von Karten ist in den Einstellungen dieser Erweiterung ausgeschaltet."
+  },
+  "err_identitiesOff": {
+    "message": "Das Ausfüllen von Identitäten ist in den Einstellungen dieser Erweiterung ausgeschaltet."
+  },
+  "err_noValue": {
+    "message": "Dieser Eintrag hat keine der Angaben, nach denen dieses Formular fragt."
+  },
+  "err_noFormFields": {
+    "message": "Auf dieser Seite wurden keine Zahlungs- oder Adressfelder gefunden."
+  },
+  "err_formChoose": {
+    "message": "Diese Seite hat mehrere Formulare. Klicken Sie in das Formular, das Sie ausfüllen möchten, und öffnen Sie Hatchlock dann erneut."
+  },
+  "err_cardNotSecure": {
+    "message": "Hatchlock füllt Karten nur in https-Seiten aus."
+  },
+  "err_itemLookalike": {
+    "message": "Diese Seite ahmt eine gespeicherte Website nach. Hatchlock füllt hier nichts aus."
+  },
+  "items_cards": {
+    "message": "Zahlungskarten"
+  },
+  "items_identities": {
+    "message": "Identitäten"
+  },
+  "item_cardEnding": {
+    "message": "endet auf $LAST4$",
+    "placeholders": {
+      "last4": {
+        "content": "$1"
+      }
+    }
+  },
+  "items_truncated": {
+    "message": "Es werden nur die ersten 10 jeder Art angezeigt."
+  },
+  "items_protectedHint": {
+    "message": "Geschützt: Hatchlock fragt zuerst in der App nach Ihrem Master-Passwort."
+  },
+  "err_itemReprompt": {
+    "message": "Dieser Eintrag ist geschützt: Bestätigen Sie ihn mit Ihrem Master-Passwort in der Hatchlock-App und klicken Sie dann erneut."
   }
 }

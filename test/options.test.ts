@@ -78,15 +78,16 @@ describe('switches', () => {
     expect(checked('Cards')).toBe(true);
     expect(checked('Identities')).toBe(true);
     expect(checked('Automatic (follows the system)')).toBe(true);
-    expect(screen.getByText(/not in this version yet/)).toBeTruthy();
+    expect(screen.queryByText(/not in this version yet/)).toBeNull();
   });
 
-  it('lists Copy the one-time code after filling a login with the fills (it works now), not under Coming later', async () => {
+  it('lists Copy the one-time code, Cards and Identities with the fills (they work now)', async () => {
     await open();
-    const copy = screen.getByLabelText('Copy the one-time code after filling a login');
-    expect(copy.closest('fieldset')?.querySelector('legend')?.textContent).toBe('Filling');
-    expect(screen.getByLabelText('Cards').closest('fieldset')?.querySelector('legend')?.textContent)
-      .toBe('Coming later');
+    for (const label of ['Copy the one-time code after filling a login', 'Cards', 'Identities']) {
+      expect(screen.getByLabelText(label).closest('fieldset')?.querySelector('legend')?.textContent, label)
+        .toBe('Filling');
+    }
+    expect(screen.queryByText('Coming later')).toBeNull();
   });
 
   it('shows what is stored, and the defaults for malformed values', async () => {

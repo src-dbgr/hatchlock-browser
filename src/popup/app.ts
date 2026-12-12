@@ -9,7 +9,7 @@ import { t, type MessageKey } from '../shared/i18n';
 import { displayHost } from '../shared/idn';
 import {
   GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer,
-  type CopyWhat, type GenerateOptions, type HealthFlag,
+  type CopyWhat, type GenerateOptions, type HealthFlag, type ItemView,
   type LookalikeView,
   type Outcome, type ProposalView, type Request, type Response, type VaultView, type View,
 } from '../shared/messages';
@@ -21,10 +21,10 @@ const RELOAD = new Set(['SESSION_ENDED', 'NO_SESSION', 'LOCKED', 'OTHER_VAULT', 
   'TIMEOUT', 'NO_ACCESS', 'PAIRING_FAILED', 'NO_PENDING_PAIRING', 'RUNNING']);
 
 /** Codes whose message offers *Open Hatchlock*. */
-const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT', 'NO_WRITE', 'PICK_BUSY']);
+const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT', 'ITEM_REPROMPT', 'NO_WRITE', 'PICK_BUSY']);
 
 /** Codes whose message offers *Open settings*: a switch of the options page refused the click. */
-const OPEN_SETTINGS = new Set(['FILL_LOGINS_OFF', 'FILL_CODES_OFF']);
+const OPEN_SETTINGS = new Set(['FILL_LOGINS_OFF', 'FILL_CODES_OFF', 'CARDS_OFF', 'IDENTITIES_OFF']);
 
 type NoticeAction = 'open-app' | 'settings' | null;
 
@@ -99,6 +99,14 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   GENERATED_NOT_FILLED: 'err_generatedNotFilled',
   PICK_BUSY: 'err_pickBusy',
   PICK_LOOKALIKE: 'err_pickLookalike',
+  CARDS_OFF: 'err_cardsOff',
+  IDENTITIES_OFF: 'err_identitiesOff',
+  NO_VALUE: 'err_noValue',
+  NO_FORM_FIELDS: 'err_noFormFields',
+  FORM_CHOOSE: 'err_formChoose',
+  CARD_NOT_SECURE: 'err_cardNotSecure',
+  ITEM_LOOKALIKE: 'err_itemLookalike',
+  ITEM_REPROMPT: 'err_itemReprompt',
 };
 
 /** "1 attempt left." or "N attempts left." */
@@ -787,9 +795,74 @@ export class Popup {
         this.vault(root, vault, page.host, view.vaults.length > 1);
       }
     }
+    this.items(root, view.vaults);
     if (view.vaults.length > 0) {
       this.writes(root, view.vaults, page.host);
     }
+  }
+
+  /**
+   * The cards and identities for the page's payment or address form (concept 5.7), only the kinds it has fields
+   * for: a title, a card's brand and last four digits, and whether it is protected. *Fill* is guarded like every
+   * fill; nothing of the entry's fields is in the popup.
+   */
+  private items(root: HTMLElement, vaults: readonly VaultView[]): void {
+    const named = vaults.filter((v) => (v.cards?.length ?? 0) + (v.identities?.length ?? 0) > 0).length > 1;
+    for (const [kind, heading] of [['card', 'items_cards'], ['identity', 'items_identities']] as const) {
+      const lists = vaults.map((v) => ({ vault: v, items: (kind === 'card' ? v.cards : v.identities) ?? [] }))
+        .filter((x) => x.items.length > 0);
+      if (lists.length === 0) {
+        continue;
+      }
+      const section = el('section', undefined, 'items');
+      const id = `items-${kind}`;
+      section.setAttribute('aria-labelledby', id);
+      const h = el('h2', t(heading), 'subheading');
+      h.id = id;
+      section.append(h);
+      for (const { vault, items } of lists) {
+        if (named) {
+          section.append(el('h3', vault.vault, 'subheading'));
+        }
+        const ul = el('ul');
+        for (const item of items) {
+          ul.append(this.itemEntry(item));
+        }
+        section.append(ul);
+        if (vault.itemsTruncated === true) {
+          section.append(el('p', t('items_truncated'), 'muted'));
+        }
+      }
+      root.append(section);
+    }
+  }
+
+  private itemEntry(item: ItemView): HTMLLIElement {
+    const li = el('li');
+    li.dataset.key = `${item.instance}:${item.ref}`;
+    const id = `entry-${++this.entryIds}`;
+    const title = el('span', item.title === '' ? t('entry_noTitle') : item.title, 'entry-title');
+    title.id = `${id}-title`;
+    li.append(title);
+    let describedBy = title.id;
+    if (item.kind === 'card' && (item.brand !== '' || item.last4 !== '')) {
+      const detail = [item.brand, item.last4 === '' ? '' : t('item_cardEnding', { last4: item.last4 })]
+        .filter((x) => x !== '').join(' ');
+      const card = el('span', detail, 'entry-user');
+      card.id = `${id}-card`;
+      li.append(card);
+      describedBy += ` ${card.id}`;
+    }
+    if (item.reprompt) {
+      const badge = el('span', t('entry_protected'), 'badge');
+      badge.title = t('items_protectedHint');
+      li.append(badge);
+    }
+    const actions = el('div', undefined, 'actions');
+    actions.append(this.guardedButton(t('action_fill'), () => void this.run({ type: 'fill-item',
+      instance: item.instance, ref: item.ref }), 'primary', 'fill-item', describedBy));
+    li.append(actions);
+    return li;
   }
 
   /**

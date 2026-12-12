@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `10210a2572e900b476dda570bdd2444710b836c775d328f6ae6d0d85b1614412`
+SHA-256: `a3cd3438f3fb340b6cede015a16dbee3f312056cc6899048ff5010cd5ec3d34a`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -43,6 +43,7 @@ and `envelope` are the exact text of one protocol message (JSON as sent, byte fo
 | `picks` | "Search in Hatchlock" on a third connection: a picker, the user's choice in the app, its one candidate, see below |
 | `copies` | the app copying a username, a password and a one-time code on a fourth connection, see below |
 | `health` | the password check's flags on candidates and `health.show` on a fifth connection, see below |
+| `forms` | cards and identities for payment and address forms (`items`, `values`) on a sixth connection, see below |
 
 ## Transcript
 
@@ -129,3 +130,19 @@ protected one without `health` (the findings about a re-prompt login's password 
 `health.show` with the ref of `Forum` is answered `ok` (the app draws the 8-byte id of the request its UI
 shows); with a field beyond the ref and the origin it is `BAD_REQUEST`, with a ref the app never gave
 `NOT_FOUND`. No answer holds a password, a hash, a strength or a count.
+
+## Forms
+
+`forms` is a sixth connection of its own pairing, laid out as `copies`. Before its first step the app's
+vault gets two cards and an identity (the generator's `formEntries`): `Visa private` (number
+`4111 1111 1111 1111`, expiry `2029-03`, security code `123`, PIN `9876`, brand `Visa`), the protected
+`Corporate`, and `Home` with a name, an e-mail address, an address of three lines and a document number.
+`items` for `shop.example` with both kinds lists the cards (`Corporate` first, by title) with `title`,
+`brand`, `last4` and `reprompt`, and the identity with `title` and `reprompt` only: no field value. `values`
+of `Visa private` with `cc-number`, `cc-exp-month`, `cc-exp-year` and `cc-csc` answers a secret frame whose
+`what` is `card` and whose value is the list of those parts (each a 4-byte big-endian length and the part's
+name in ASCII, a 4-byte big-endian length and its value in UTF-8): the number's digits, `03`, `2029`, `123`.
+`values` of `Home` with `given-name`, `family-name`, `postal-code` and `address-level2` answers `identity`
+with exactly those four (`Ann`, `Example`, `8001`, `Zürich`), never the street, the e-mail address or the
+document number. A PIN is no part (`BAD_REQUEST`); the protected card answers `REPROMPT`; `items` with a card
+for an `http` page answers `NOT_SECURE`.
