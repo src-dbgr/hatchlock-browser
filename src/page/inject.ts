@@ -322,9 +322,12 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
       fresh = marked;
     } else {
       const nameAndId = (el: HTMLInputElement): string => `${String(nameOf.call(el))} ${String(idOf.call(el))}`;
-      // a field named as the current password (old, current, cur, existing) is never a new one
-      const old = (el: HTMLInputElement): boolean => /old|current|(^|[^a-z])cur([^a-z]|$)|existing|prev/i
-        .test(nameAndId(el));
+      // a field named as the current password is never a new one: whole words of its name and id only (split on
+      // anything that is not a letter and at camelCase), so "holder", "bold" or "preview" do not count
+      const words = (el: HTMLInputElement): string[] => nameAndId(el).replace(/([a-z])([A-Z])/g, '$1 $2')
+        .toLowerCase().split(/[^a-z]+/).filter((w) => w !== '');
+      const OLD = new Set(['old', 'current', 'cur', 'existing', 'prev', 'previous']);
+      const old = (el: HTMLInputElement): boolean => words(el).some((w) => OLD.has(w));
       const named = (el: HTMLInputElement): boolean =>
         /new|confirm|regist|sign.?up|create|repeat|retype|verif|again/i.test(nameAndId(el));
       const notCurrent = passwords.filter((el) => !tokens(el).includes('current-password') && !old(el));

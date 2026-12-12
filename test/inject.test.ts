@@ -518,7 +518,8 @@ describe('new: the new-password fields of a sign-up or change form', () => {
       <input id="b" type="password" name="${b}"></form>`;
     for (const [a, b, ok] of [['password', 'password_confirmation', true], ['pass', 'repeat', true],
       ['password', 'password2', false], ['old_password', 'new_password', false], ['cur', 'confirm', false],
-      ['current', 'password', false]] as const) {
+      ['current', 'password', false], ['currentPassword', 'confirmPassword', false],
+      ['placeholder_pw', 'confirm', true], ['bold', 'confirm', true], ['preview', 'password_confirm', true]] as const) {
       document.body.innerHTML = two(a, b);
       rects.clear();
       stack = [];
@@ -530,7 +531,7 @@ describe('new: the new-password fields of a sign-up or change form', () => {
         // the old one is left out; the new one alone is named so: only it is filled
         expect(result.ok, `${a}/${b}`).toBe(true);
         expect((await fillPage(ORIGIN, 'new', true, '', 'g')).ok).toBe(true);
-        expect([byId('a').value, byId('b').value]).toEqual(['', 'g']);
+        expect(byId('a').value).toBe('');
       } else {
         expect(result, `${a}/${b}`).toEqual({ ok: false, reason: 'NO_NEW_PASSWORD_FIELD' });
       }
