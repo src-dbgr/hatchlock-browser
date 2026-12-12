@@ -20,7 +20,8 @@ export interface CandidateView {
   readonly title: string;
   readonly username: string;
   readonly matchedHost: string;
-  readonly match: 'exact' | 'site';
+  /** picked: the login the user chose in the app for this page ("Search in Hatchlock"); its host is the page's. */
+  readonly match: 'exact' | 'site' | 'picked';
   readonly reprompt: boolean;
   readonly hasTotp: boolean;
 }
@@ -112,7 +113,9 @@ export type Request =
   | { readonly type: 'generate'; readonly instance: string; readonly username: string;
     readonly options: GenerateOptions }
   | { readonly type: 'write-confirm'; readonly instance: string; readonly token: string }
-  | { readonly type: 'write-cancel'; readonly instance: string; readonly token: string };
+  | { readonly type: 'write-cancel'; readonly instance: string; readonly token: string }
+  /** *Search in Hatchlock*: the app shows a picker for the page; only the origin goes, never a query. */
+  | { readonly type: 'pick'; readonly instance: string };
 
 /**
  * What a request did. `code` names a failure: a protocol error (CONFIRM_IN_APP, REPROMPT, RATE_LIMITED …), a fill
@@ -120,7 +123,7 @@ export type Request =
  */
 export type Outcome =
   | { readonly kind: 'done'; readonly what: 'filled' | 'copied' | 'started' | 'opened' | 'disconnected' | 'forgotten'
-    | 'created' | 'updated' | 'cancelled' }
+    | 'created' | 'updated' | 'cancelled' | 'picking' }
   | { readonly kind: 'proposal'; readonly proposal: ProposalView }
   /** The page has a new-password field: the generate form, with the username of a visible field as a suggestion. */
   | { readonly kind: 'generate-form'; readonly username: string }
@@ -133,7 +136,8 @@ export interface Response {
 }
 
 const TYPES = new Set(['view', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel', 'fill', 'fill-code',
-  'copy-code', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel']);
+  'copy-code', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel',
+  'pick']);
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 /** The longest username the app saves (UTF-16 code units). */
@@ -181,7 +185,8 @@ export function parseRequest(value: unknown): Request | null {
     case 'copy-code':
       return isString(m.instance, 16) && isString(m.ref, 64) ? { type: m.type, instance: m.instance, ref: m.ref } : null;
     case 'save':
-      return isString(m.instance, 16) ? { type: 'save', instance: m.instance } : null;
+    case 'pick':
+      return isString(m.instance, 16) ? { type: m.type, instance: m.instance } : null;
     case 'generate': {
       const options = parseOptions(m.options);
       return isString(m.instance, 16) && isString(m.username, MAX_USERNAME) && options !== null

@@ -29,6 +29,12 @@ section "Browser bridge" (the protocol).
     homograph, `github.com.evil.example`, `paypal.secure-login.com`): "This is not github.com"; or a
     calm notice when it may be a sister site (`amazon.de` for `amazon.com`, `github-login.example`, one
     edit): "You saved a login for amazon.de, not for this site." Nothing is offered to fill there.
+  * *Search in Hatchlock* on a page without logins (the site moved to another domain, the login was
+    saved for an app, a new sign-in page), never on one that imitates a saved site: the app comes to
+    the front and shows a picker with the page's address; you search and choose one login there,
+    optionally adding this website to it. Only the page's origin goes to the app, never a search;
+    open the popup again and that one login is listed (*Chosen in Hatchlock*) for one fill within
+    five minutes, with every check and budget of a fill.
   * *Save this login* (under *Save or generate*): reads the username and the password you typed into
     the visible form at this click (the same visibility checks as a fill; a confirmation field must
     match) and sends them to the app, which proposes a new login for this website or a new password
@@ -113,7 +119,8 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   `direction || sequence`; each side accepts only the next sequence number. Any failure ends the
   session. The relay forwards opaque frames and never sees a password or a code.
 * **What the extension can ask for:** the candidates of one origin (scheme, host, port: never a
-  path or a full URL), one secret of one listed candidate, `copyTotp`, `unpair`. No listing, no
+  path or a full URL), one secret of one listed candidate, `copyTotp`, `unpair`, and `pick` (a picker
+  in the app for the page's origin; the login chosen there comes with the next lookup). No listing, no
   search. The app enforces its own budgets (20 secrets per unlock, 60 per pairing and day, then a
   click in the app per secret: `CONFIRM_IN_APP`), re-prompt (`REPROMPT`: confirm in the app), and
   shows every released secret as it happens.

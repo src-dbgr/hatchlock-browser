@@ -97,6 +97,12 @@
   "err_pairingBusy": {
     "message": "Gerade wird ein anderer Browser gekoppelt. Versuchen Sie es in zwei Minuten erneut."
   },
+  "err_pickBusy": {
+    "message": "Hatchlock wartet auf eine Wahl für eine andere Seite. Wählen oder brechen Sie sie dort zuerst ab."
+  },
+  "err_pickLookalike": {
+    "message": "Diese Seite ahmt eine gespeicherte Website nach. Hatchlock bietet hier kein Login an."
+  },
   "err_notInstalled": {
     "message": "Dieses Hatchlock ist nicht als Paket installiert. Starten Sie es selbst."
   },
@@ -237,6 +243,9 @@
       }
     }
   },
+  "pick_hint": {
+    "message": "Sie haben ein Login für diese Seite unter einer anderen Adresse? Wählen Sie es in der Hatchlock-App; nur dieses Login kommt hierher zurück, für ein Ausfüllen."
+  },
   "ready_loginsOne": {
     "message": "1 Login für $HOST$.",
     "placeholders": {
@@ -302,6 +311,9 @@
   },
   "entry_protected": {
     "message": "Geschützt"
+  },
+  "entry_picked": {
+    "message": "In Hatchlock gewählt"
   },
   "confirm_fill": {
     "message": "Das Login von $FROM$ in $TO$ ausfüllen?",
@@ -517,6 +529,9 @@
   "notice_updated": {
     "message": "Das neue Passwort ist in Hatchlock gespeichert. Das alte ist jetzt das jüngste frühere Passwort."
   },
+  "notice_picking": {
+    "message": "Wählen Sie das Login in der Hatchlock-App. Öffnen Sie danach Hatchlock hier erneut, um es auszufüllen."
+  },
   "write_heading": {
     "message": "Speichern oder erzeugen"
   },
@@ -525,6 +540,17 @@
   },
   "action_save": {
     "message": "Dieses Login speichern"
+  },
+  "action_pick": {
+    "message": "In Hatchlock suchen"
+  },
+  "action_pickIn": {
+    "message": "In $VAULT$ suchen",
+    "placeholders": {
+      "vault": {
+        "content": "$1"
+      }
+    }
   },
   "action_generate": {
     "message": "Passwort für diese Website erzeugen"

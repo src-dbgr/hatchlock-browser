@@ -728,3 +728,16 @@ describe('lookalike', () => {
     expect(session.alive).toBe(true);
   });
 });
+
+describe('a login chosen in the app ("picked")', () => {
+  const item = { ref: 'r1', title: 'Old', username: 'ann', matchedHost: 'new.example', match: 'picked',
+    reprompt: false, hasTotp: false };
+  const answer = (over: Record<string, unknown> = {}) => ({ type: 'candidates', vault: 'Personal',
+    candidates: [{ ...item, ...over }] });
+
+  it('is taken only for the page it was chosen for', () => {
+    expect(parseCandidates(A, answer(), 'new.example').candidates[0]?.match).toBe('picked');
+    expect(() => parseCandidates(A, answer(), 'other.example')).toThrow(BridgeFailure);
+    expect(() => parseCandidates(A, answer({ match: 'chosen' }), 'new.example')).toThrow(BridgeFailure);
+  });
+});

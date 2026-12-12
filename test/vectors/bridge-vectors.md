@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `c09c983d4a5fcae46211ee1effcc74407525f59a080c18d02e89e12c2671ffb6`
+SHA-256: `6ff95367bc5b49bc8f180879a29482c1cbee2fb388b17c0fb028007d7a7318bd`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -40,6 +40,7 @@ and `envelope` are the exact text of one protocol message (JSON as sent, byte fo
 | `relayRefusals` | requests the relay refuses (another protocol version, an unknown request, a message to an instance that is not attached) and its exact answers |
 | `requestFrames` | the request frame of `save`: `0x00`, a 4-byte big-endian length and the JSON `head` (UTF-8), a 4-byte big-endian length and the `value` (the password, UTF-8) |
 | `writes` | saving and generating on a second connection, see below |
+| `picks` | "Search in Hatchlock" on a third connection: a picker, the user's choice in the app, its one candidate, see below |
 
 ## Transcript
 
@@ -90,3 +91,17 @@ and then no longer confirmable (`NOT_FOUND`), a username with a placeholder (`IN
 on a page that imitates `github.com` (`LOOKALIKE`, naming it). The new password of a confirmed
 `generate` comes from the vault's own random source and is therefore not part of the vectors; it is a
 secret frame (`frames`) with `what` `password`.
+
+## Picks
+
+`picks` is a third connection of its own pairing, laid out as `writes` (API.md "Choosing a login in
+the app"). The steps: `candidates` for `new.example` (none), `pick` for it (answered `pick.pending`;
+the app draws the picker's 8-byte id), then the `appAction` `choose` happens in the app (the picker
+is shown, 2 seconds pass, the user chooses the login `GitHub` without adding the website), and
+`candidates` for the same page lists exactly that login with `"match":"picked"` and the page's host
+as `matchedHost`. Its password is released once (a secret frame; the app draws a notice id) and not a
+second time (`NOT_FOUND`). A second `pick` within 10 seconds is `RATE_LIMITED`, a `pick` with any
+field beyond the origin `BAD_REQUEST`, and after `advance10s` (10 seconds pass) a `pick` on a page
+that imitates `github.com` is a bare `LOOKALIKE` (the extension knows the site from its `candidates`).
+Every `pick` that passes the rate limit counts as a lookup. No step ever carries a search query or a list of
+the vault.

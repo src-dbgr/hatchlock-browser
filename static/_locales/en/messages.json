@@ -101,6 +101,12 @@
   "err_pairingBusy": {
     "message": "Another browser is connecting right now. Try again in two minutes."
   },
+  "err_pickBusy": {
+    "message": "Hatchlock is waiting for a choice for another page. Choose or cancel it there first."
+  },
+  "err_pickLookalike": {
+    "message": "This page imitates a saved site. Hatchlock offers no login here."
+  },
   "err_notInstalled": {
     "message": "This Hatchlock is not an installed package. Start it yourself."
   },
@@ -242,6 +248,9 @@
       }
     }
   },
+  "pick_hint": {
+    "message": "Have a login for this page under another address? Choose it in the Hatchlock app; only that login comes back here, for one fill."
+  },
   "ready_loginsOne": {
     "message": "1 login for $HOST$.",
     "description": "Announced to screen readers when the list appears.",
@@ -312,6 +321,9 @@
   },
   "entry_protected": {
     "message": "Protected"
+  },
+  "entry_picked": {
+    "message": "Chosen in Hatchlock"
   },
   "confirm_fill": {
     "message": "Fill the login of $FROM$ into $TO$?",
@@ -530,6 +542,9 @@
   "notice_updated": {
     "message": "The new password is saved in Hatchlock. The old one is now the newest previous password."
   },
+  "notice_picking": {
+    "message": "Choose the login in the Hatchlock app. Then open Hatchlock here again to fill it."
+  },
   "write_heading": {
     "message": "Save or generate"
   },
@@ -538,6 +553,17 @@
   },
   "action_save": {
     "message": "Save this login"
+  },
+  "action_pick": {
+    "message": "Search in Hatchlock"
+  },
+  "action_pickIn": {
+    "message": "Search in $VAULT$",
+    "placeholders": {
+      "vault": {
+        "content": "$1"
+      }
+    }
   },
   "action_generate": {
     "message": "Generate a password for this site"

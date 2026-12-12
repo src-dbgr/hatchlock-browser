@@ -18,7 +18,7 @@ const RELOAD = new Set(['SESSION_ENDED', 'NO_SESSION', 'LOCKED', 'OTHER_VAULT', 
   'TIMEOUT', 'NO_ACCESS', 'PAIRING_FAILED', 'NO_PENDING_PAIRING', 'RUNNING']);
 
 /** Codes whose message offers *Open Hatchlock*. */
-const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT', 'NO_WRITE']);
+const OPEN_APP = new Set(['CONFIRM_IN_APP', 'REPROMPT', 'NO_WRITE', 'PICK_BUSY']);
 
 /** Codes whose message offers *Open settings*: a switch of the options page refused the click. */
 const OPEN_SETTINGS = new Set(['FILL_LOGINS_OFF', 'FILL_CODES_OFF']);
@@ -69,6 +69,8 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   PASSWORD_MISMATCH: 'err_passwordMismatch',
   EMPTY_PASSWORD: 'err_emptyPassword',
   GENERATED_NOT_FILLED: 'err_generatedNotFilled',
+  PICK_BUSY: 'err_pickBusy',
+  PICK_LOOKALIKE: 'err_pickLookalike',
 };
 
 /** "1 attempt left." or "N attempts left." */
@@ -305,6 +307,8 @@ export class Popup {
             return info('notice_created');
           case 'updated':
             return info('notice_updated');
+          case 'picking':
+            return info('notice_picking');
           default:
             return null;
         }
@@ -656,6 +660,10 @@ export class Popup {
     if (!any && lookalikes.length === 0 && view.lookupProblem === null) {
       root.append(el('p', t('ready_noLogins', { host: displayHost(page.host) }), 'muted'));
     }
+    if (!any && !lookalikes.some((l) => l.kind === 'strong') && view.lookupProblem === null
+      && view.vaults.length > 0) {
+      this.search(root, view.vaults);
+    }
     for (const vault of view.vaults) {
       if (vault.candidates.length > 0) {
         this.vault(root, vault, page.host, view.vaults.length > 1);
@@ -664,6 +672,24 @@ export class Popup {
     if (view.vaults.length > 0) {
       this.writes(root, view.vaults, page.host);
     }
+  }
+
+  /**
+   * *Search in Hatchlock* (concept 5.6): a page without a login (another domain, an app's login, a new sign-in
+   * page) lets the user choose one in the app, never here: the popup sends only the page's origin. Not on a page
+   * that imitates a saved site, which keeps its warning.
+   */
+  private search(root: HTMLElement, vaults: readonly VaultView[]): void {
+    const box = el('div', undefined, 'pick');
+    box.append(el('p', t('pick_hint'), 'muted'));
+    const actions = el('div', undefined, 'actions');
+    for (const vault of vaults) {
+      actions.append(this.guardedButton(vaults.length > 1 ? t('action_pickIn', { vault: vault.vault })
+        : t('action_pick'), () => void this.run({ type: 'pick', instance: vault.instance }), 'secondary',
+      `pick-${vault.instance}`));
+    }
+    box.append(actions);
+    root.append(box);
   }
 
   // ------------------------------------------------------------------ save and generate (concept 9)
@@ -867,7 +893,8 @@ export class Popup {
     if (named) {
       section.append(el('h2', vault.vault));
     }
-    const exact = vault.candidates.filter((c) => c.match === 'exact');
+    // the login chosen in the app for this page (match picked, listed first) goes with the page's own logins
+    const exact = vault.candidates.filter((c) => c.match !== 'site');
     const site = vault.candidates.filter((c) => c.match === 'site');
     if (exact.length > 0) {
       section.append(this.list(exact, pageHost));
@@ -907,6 +934,9 @@ export class Popup {
     }
     if (c.matchedHost !== pageHost) {
       li.append(el('span', t('entry_from', { host: displayHost(c.matchedHost) }), 'entry-host'));
+    }
+    if (c.match === 'picked') {
+      li.append(el('span', t('entry_picked'), 'badge'));
     }
     if (c.reprompt) {
       li.append(el('span', t('entry_protected'), 'badge'));

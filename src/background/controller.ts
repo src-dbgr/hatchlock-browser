@@ -17,6 +17,8 @@ import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 /** The refusals of the settings' switches (options page): nothing is asked of the app or the page. */
 export const FILL_LOGINS_OFF = 'FILL_LOGINS_OFF';
 export const FILL_CODES_OFF = 'FILL_CODES_OFF';
+/** No picker for a page that imitates a saved site (the app's bare LOOKALIKE to `pick`, or the view's warning). */
+export const PICK_LOOKALIKE = 'PICK_LOOKALIKE';
 
 export interface TabInfo {
   readonly active: boolean;
@@ -46,6 +48,8 @@ interface Current {
   readonly page: PageInfo;
   readonly target: InjectTarget;
   readonly candidates: ReadonlyMap<string, CandidateView>;
+  /** A vault said that the page imitates a saved site (strong): nothing is offered there, not even a picker. */
+  readonly imitation: boolean;
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -137,6 +141,8 @@ export class Controller {
         return { outcome: await this.confirmWrite(request.instance, request.token) };
       case 'write-cancel':
         return { outcome: await this.cancelWrite(request.instance, request.token) };
+      case 'pick':
+        return { outcome: await this.pick(request.instance) };
     }
   }
 
@@ -223,7 +229,8 @@ export class Controller {
         candidates.set(key(candidate.instance, candidate.ref), candidate);
       }
     }
-    this.current = { tabId, page, target: probed.target, candidates };
+    const imitation = vaults.some((v) => v.lookalike?.kind === 'strong');
+    this.current = { tabId, page, target: probed.target, candidates, imitation };
     return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem };
   }
 
@@ -549,6 +556,26 @@ export class Controller {
       }
     }
     return { kind: 'done', what: 'cancelled' };
+  }
+
+  /**
+   * *Search in Hatchlock* (concept 5.6): on a page without a login, the app shows a picker for the page's origin and
+   * the user chooses one login there. Only the origin goes; nothing of the vault comes back but "the picker is
+   * open". Never on a page that imitates a saved site.
+   */
+  private async pick(instance: string): Promise<Outcome> {
+    try {
+      const current = await this.onPage();
+      if (current.imitation) {
+        throw new BridgeFailure(PICK_LOOKALIKE);
+      }
+      await this.bridge.pick(this.sessionOf(instance), current.page);
+      return { kind: 'done', what: 'picking' };
+    } catch (e) {
+      const code = codeOf(e);
+      // the app answers a bare LOOKALIKE here; the popup's own warning names the site
+      return { kind: 'failed', code: code === 'LOOKALIKE' ? PICK_LOOKALIKE : code };
+    }
   }
 
   /** Copy the code: the app puts it on the system clipboard; the extension never touches the clipboard. */

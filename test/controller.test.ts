@@ -429,3 +429,51 @@ describe('save and generate (concept 9)', () => {
     expect(app.proposals.size).toBe(0);
   });
 });
+
+describe('Search in Hatchlock (concept 5.6)', () => {
+  beforeEach(async () => {
+    app.addInstance(A, 'UNLOCKED', []);
+    await pair();
+    tab = { active: true, url: 'https://new.example/login' };
+    injector.origin = 'https://new.example';
+  });
+
+  it('sends only the page\'s origin, and fills the one login chosen in the app like any other', async () => {
+    expect(await ready()).toEqual([]);
+    const outcome = (await controller.handle({ type: 'pick', instance: A })).outcome;
+    expect(outcome).toEqual({ kind: 'done', what: 'picking' });
+    const sent = app.requests.filter((r) => r.type === 'pick');
+    expect(sent).toEqual([{ type: 'pick', scheme: 'https', host: 'new.example', port: 443 }]);
+    // the user chose "Example" in the app: the next lookup of this page lists it, and only it
+    app.instances.get(A)!.logins.push({ title: 'Example', username: 'ann', password: 'pw-ann', host: 'new.example',
+      matchedHost: 'new.example', match: 'picked' });
+    const [picked] = await ready();
+    expect(picked).toMatchObject({ title: 'Example', match: 'picked', matchedHost: 'new.example' });
+    const fill = await controller.handle({ type: 'fill', instance: A, ref: picked!.ref, confirmed: false });
+    expect(fill.outcome).toEqual({ kind: 'done', what: 'filled' }); // no confirmation naming two hosts
+    expect(injector.calls.at(-1)).toMatchObject({ write: true, first: 'ann', second: 'pw-ann' });
+  });
+
+  it('asks for no picker on a page that imitates a saved site', async () => {
+    app.instances.get(A)!.lookalikes = { 'new.example': { host: 'example.com', kind: 'strong' } };
+    await view();
+    expect((await controller.handle({ type: 'pick', instance: A })).outcome)
+      .toEqual({ kind: 'failed', code: 'PICK_LOOKALIKE' });
+    expect(app.requests.filter((r) => r.type === 'pick')).toEqual([]);
+    app.instances.get(A)!.lookalikes = {};
+    app.instances.get(A)!.pickError = 'LOOKALIKE';
+    await view();
+    expect((await controller.handle({ type: 'pick', instance: A })).outcome)
+      .toEqual({ kind: 'failed', code: 'PICK_LOOKALIKE' }); // the app's bare refusal
+  });
+
+  it('passes the app\'s refusals on, and needs the page of the last view', async () => {
+    app.instances.get(A)!.pickError = 'PICK_BUSY';
+    await view();
+    expect((await controller.handle({ type: 'pick', instance: A })).outcome)
+      .toEqual({ kind: 'failed', code: 'PICK_BUSY' });
+    tab = { active: true, url: 'https://other.example/' };
+    expect((await controller.handle({ type: 'pick', instance: A })).outcome)
+      .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
+  });
+});

@@ -84,9 +84,12 @@ export function parseCandidates(instance: string, message: Message, pageHost: st
     const username = text(c.username, 1000);
     const matchedHost = text(c.matchedHost, 253);
     if (ref === null || !REF.test(ref) || title === null || username === null || matchedHost === null
-      || (c.match !== 'exact' && c.match !== 'site') || typeof c.reprompt !== 'boolean'
+      || (c.match !== 'exact' && c.match !== 'site' && c.match !== 'picked') || typeof c.reprompt !== 'boolean'
       || typeof c.hasTotp !== 'boolean') {
       throw new BridgeFailure(PROTOCOL);
+    }
+    if (c.match === 'picked' && matchedHost !== pageHost) {
+      throw new BridgeFailure(PROTOCOL); // the app lists a chosen login only for the page it was chosen for
     }
     return { instance, ref, title, username, matchedHost, match: c.match, reprompt: c.reprompt, hasTotp: c.hasTotp };
   });
@@ -422,6 +425,22 @@ export class Bridge {
       throw new BridgeFailure(PROTOCOL);
     }
     return answer;
+  }
+
+  // ------------------------------------------------------------------ "Search in Hatchlock" (concept 5.6)
+
+  /**
+   * `pick`: the app shows a picker for this page; only the origin goes, never a query. Resolves when the picker is
+   * open (`pick.pending`); the login the user chooses there comes with the next `candidates` of this page.
+   */
+  async pick(session: Session, page: PageInfo): Promise<void> {
+    const message = json(session, await session.request({ type: 'pick', scheme: page.scheme, host: page.host,
+      port: page.port }));
+    throwIfError(message);
+    if (message.type !== 'pick.pending' || text(message.expires, 40) === null) {
+      session.end();
+      throw new BridgeFailure(PROTOCOL);
+    }
   }
 
   /** `write.cancel`: the app drops the proposal (and the password it held). */
