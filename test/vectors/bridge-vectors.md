@@ -8,7 +8,7 @@ the file differs from what the implementation produces. The same file is in both
 * app: `src/test/resources/vectors/bridge-vectors.json`
 * extension: `test/vectors/bridge-vectors.json`
 
-SHA-256: `bb2c2cf54ff740e40bc6f1a1daf90f0b406089f501db65112c6445e47bed15fa`
+SHA-256: `6ff95367bc5b49bc8f180879a29482c1cbee2fb388b17c0fb028007d7a7318bd`
 
 Both test suites check that this line names the file's hash, so a copy that differs in one
 repository fails there. The vectors describe the protocol as it is; they are written anew only
@@ -102,5 +102,6 @@ is shown, 2 seconds pass, the user chooses the login `GitHub` without adding the
 as `matchedHost`. Its password is released once (a secret frame; the app draws a notice id) and not a
 second time (`NOT_FOUND`). A second `pick` within 10 seconds is `RATE_LIMITED`, a `pick` with any
 field beyond the origin `BAD_REQUEST`, and after `advance10s` (10 seconds pass) a `pick` on a page
-that imitates `github.com` is `LOOKALIKE`, naming it. No step ever carries a search query or a list of
+that imitates `github.com` is a bare `LOOKALIKE` (the extension knows the site from its `candidates`).
+Every `pick` that passes the rate limit counts as a lookup. No step ever carries a search query or a list of
 the vault.

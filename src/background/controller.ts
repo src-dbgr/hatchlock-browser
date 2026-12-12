@@ -17,6 +17,8 @@ import { DEFAULT_SETTINGS, type Settings } from '../shared/settings';
 /** The refusals of the settings' switches (options page): nothing is asked of the app or the page. */
 export const FILL_LOGINS_OFF = 'FILL_LOGINS_OFF';
 export const FILL_CODES_OFF = 'FILL_CODES_OFF';
+/** No picker for a page that imitates a saved site (the app's bare LOOKALIKE to `pick`, or the view's warning). */
+export const PICK_LOOKALIKE = 'PICK_LOOKALIKE';
 
 export interface TabInfo {
   readonly active: boolean;
@@ -565,12 +567,14 @@ export class Controller {
     try {
       const current = await this.onPage();
       if (current.imitation) {
-        throw new BridgeFailure('LOOKALIKE');
+        throw new BridgeFailure(PICK_LOOKALIKE);
       }
       await this.bridge.pick(this.sessionOf(instance), current.page);
       return { kind: 'done', what: 'picking' };
     } catch (e) {
-      return { kind: 'failed', code: codeOf(e) };
+      const code = codeOf(e);
+      // the app answers a bare LOOKALIKE here; the popup's own warning names the site
+      return { kind: 'failed', code: code === 'LOOKALIKE' ? PICK_LOOKALIKE : code };
     }
   }
 

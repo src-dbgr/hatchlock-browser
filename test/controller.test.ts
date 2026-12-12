@@ -458,8 +458,13 @@ describe('Search in Hatchlock (concept 5.6)', () => {
     app.instances.get(A)!.lookalikes = { 'new.example': { host: 'example.com', kind: 'strong' } };
     await view();
     expect((await controller.handle({ type: 'pick', instance: A })).outcome)
-      .toEqual({ kind: 'failed', code: 'LOOKALIKE' });
+      .toEqual({ kind: 'failed', code: 'PICK_LOOKALIKE' });
     expect(app.requests.filter((r) => r.type === 'pick')).toEqual([]);
+    app.instances.get(A)!.lookalikes = {};
+    app.instances.get(A)!.pickError = 'LOOKALIKE';
+    await view();
+    expect((await controller.handle({ type: 'pick', instance: A })).outcome)
+      .toEqual({ kind: 'failed', code: 'PICK_LOOKALIKE' }); // the app's bare refusal
   });
 
   it('passes the app\'s refusals on, and needs the page of the last view', async () => {

@@ -70,6 +70,7 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   EMPTY_PASSWORD: 'err_emptyPassword',
   GENERATED_NOT_FILLED: 'err_generatedNotFilled',
   PICK_BUSY: 'err_pickBusy',
+  PICK_LOOKALIKE: 'err_pickLookalike',
 };
 
 /** "1 attempt left." or "N attempts left." */

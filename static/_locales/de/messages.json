@@ -100,6 +100,9 @@
   "err_pickBusy": {
     "message": "Hatchlock wartet auf eine Wahl für eine andere Seite. Wählen oder brechen Sie sie dort zuerst ab."
   },
+  "err_pickLookalike": {
+    "message": "Diese Seite ahmt eine gespeicherte Website nach. Hatchlock bietet hier kein Login an."
+  },
   "err_notInstalled": {
     "message": "Dieses Hatchlock ist nicht als Paket installiert. Starten Sie es selbst."
   },

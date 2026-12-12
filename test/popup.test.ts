@@ -549,5 +549,6 @@ describe('Search in Hatchlock', () => {
 
   it('explains that another choice waits in the app, with Open Hatchlock', () => {
     expect(messageOf('PICK_BUSY')).toBe('Hatchlock is waiting for a choice for another page. Choose or cancel it there first.');
+    expect(messageOf('PICK_LOOKALIKE')).toBe('This page imitates a saved site. Hatchlock offers no login here.');
   });
 });

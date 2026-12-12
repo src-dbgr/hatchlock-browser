@@ -1198,11 +1198,11 @@
         "appAction" : "advance10s",
         "appRandom" : [ ],
         "request" : "{\"s\":8,\"c\":\"VqIyz2i9wMcSi2bbtSgsg83fQLxvXw+vbu9z1hnUWSomTwUktTdJjFy97foDbkgVpWZduigeakGidQvG2Ey3jDxCAwhfGxWv67U8NtjxR+HblX6mXPMgOjaUZ9E=\"}",
-        "answer" : "{\"s\":8,\"c\":\"w6t1Vz96EVrf+h6qTfiGdOIj+IpuLaiOYQzPhkVph80BoiHCS9LlXTN70B3gPuW8lcdDd4skL7HHc9NKMhbrDiwJQh67TNdx\"}",
+        "answer" : "{\"s\":8,\"c\":\"w6t1Vz96EVrf+h6qTfiGdOIj+IpuLaiOYQzPhkVph80BoiGTogLAfWuyJ6bPyHzG3E6HjA==\"}",
         "sequence" : 8,
         "requestPlaintext" : "7b2274797065223a227069636b222c22736368656d65223a226874747073222c22686f7374223a226769746875622e636f6d2e6576696c2e6578616d706c65222c22706f7274223a3434337d",
-        "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a224c4f4f4b414c494b45222c22686f7374223a226769746875622e636f6d227d",
-        "answerText" : "{\"type\":\"error\",\"error\":\"LOOKALIKE\",\"host\":\"github.com\"}"
+        "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a224c4f4f4b414c494b45227d",
+        "answerText" : "{\"type\":\"error\",\"error\":\"LOOKALIKE\"}"
       }
     ]
   }

@@ -104,6 +104,9 @@
   "err_pickBusy": {
     "message": "Hatchlock is waiting for a choice for another page. Choose or cancel it there first."
   },
+  "err_pickLookalike": {
+    "message": "This page imitates a saved site. Hatchlock offers no login here."
+  },
   "err_notInstalled": {
     "message": "This Hatchlock is not an installed package. Start it yourself."
   },

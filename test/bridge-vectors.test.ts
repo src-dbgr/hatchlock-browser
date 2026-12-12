@@ -624,7 +624,7 @@ describe('Search in Hatchlock (picks)', () => {
       lookalike = e;
     }
     expect((lookalike as BridgeFailure).code).toBe('LOOKALIKE');
-    expect((lookalike as BridgeFailure).site).toBe('github.com');
+    expect((lookalike as BridgeFailure).site).toBeUndefined(); // a bare refusal
     expect(session.alive).toBe(true);
     expect(script.mismatches).toEqual([]);
     expect(script.exchanges).toEqual([]);
