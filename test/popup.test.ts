@@ -509,3 +509,45 @@ describe('save and generate', () => {
     expect(screen.queryByRole('button', { name: 'Save this login' })).toBeNull();
   });
 });
+
+describe('Search in Hatchlock', () => {
+  const strongOnly = { instance: A, vault: 'Personal', candidates: [], truncated: false,
+    lookalike: { host: 'github.com', kind: 'strong' as const } };
+
+  it('offers a search in the app on a page without logins, and says what happens next', async () => {
+    await open(readyView([]));
+    expect(screen.getByText(/Choose it in the Hatchlock app; only that login comes back here/)).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'done', what: 'picking' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search in Hatchlock' }));
+    await screen.findByText('Choose the login in the Hatchlock app. Then open Hatchlock here again to fill it.');
+    expect(requests.at(-1)).toEqual({ type: 'pick', instance: A });
+  });
+
+  it('names the vault when several are open, and is not offered beside logins', async () => {
+    await open(readyView([], { vaults: [
+      { instance: A, vault: 'Personal', candidates: [], truncated: false, lookalike: null },
+      { instance: 'fedcba9876543210', vault: 'Work', candidates: [], truncated: false, lookalike: null }] }));
+    expect(screen.getByRole('button', { name: 'Search in Personal' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Search in Work' })).toBeTruthy();
+    await open(readyView([candidate()]));
+    expect(screen.queryByRole('button', { name: /Search in/ })).toBeNull();
+  });
+
+  it('is never offered on a page that imitates a saved site', async () => {
+    await open(readyView([], { vaults: [strongOnly] }));
+    expect(screen.queryByRole('button', { name: /Search in/ })).toBeNull();
+  });
+
+  it('shows the login chosen in the app, marked, and fills it with one click', async () => {
+    await open(readyView([candidate({ match: 'picked', title: 'Old domain' })]));
+    expect(screen.getByText('Chosen in Hatchlock')).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    await waitFor(() => expect(close).toHaveBeenCalled());
+    expect(requests.at(-1)).toEqual({ type: 'fill', instance: A, ref: 'ref-1', confirmed: false });
+  });
+
+  it('explains that another choice waits in the app, with Open Hatchlock', () => {
+    expect(messageOf('PICK_BUSY')).toBe('Hatchlock is waiting for a choice for another page. Choose or cancel it there first.');
+  });
+});

@@ -10,7 +10,7 @@ export interface FakeLogin {
   username: string;
   password: string;
   matchedHost: string;
-  match: 'exact' | 'site';
+  match: 'exact' | 'site' | 'picked';
   host: string;
   reprompt?: boolean;
   totp?: string;
@@ -26,6 +26,8 @@ export interface FakeInstance {
   secretError?: string;
   /** The `lookalike` of a page host without candidates (any value, to test malformed ones). */
   lookalikes?: Record<string, unknown>;
+  /** Answers every `pick` with this error (PICK_BUSY, LOOKALIKE …). */
+  pickError?: string;
   /** Answers nothing (a hung instance). */
   silent?: boolean;
   /** Answers after this many milliseconds (a slow instance). */
@@ -302,6 +304,10 @@ class AppConnection {
       case 'write.cancel':
         this.app.proposals.delete(String(request.token));
         return this.seal(json({ type: 'ok' }));
+      case 'pick':
+        if (Object.keys(request).length !== 4) return this.seal(json(err('BAD_REQUEST')));
+        if (this.instance.pickError !== undefined) return this.seal(json(err(this.instance.pickError)));
+        return this.seal(json({ type: 'pick.pending', expires: '2026-12-10T10:02:00Z' }));
       default:
         return this.seal(json(err('BAD_REQUEST')));
     }

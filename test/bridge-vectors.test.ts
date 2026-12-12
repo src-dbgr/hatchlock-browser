@@ -67,6 +67,10 @@ interface Vectors {
     instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
     appNonce: string; sessionKey: string; steps: (Step & { appAction?: string; answerText?: string })[];
   };
+  picks: {
+    instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
+    appNonce: string; sessionKey: string; steps: (Step & { appAction?: string; answerText?: string })[];
+  };
 }
 
 const FILE = new URL('./vectors/bridge-vectors.json', import.meta.url);
@@ -572,6 +576,53 @@ describe('saving and generating', () => {
       lookalike = e;
     }
     expect(lookalike).toBeInstanceOf(BridgeFailure);
+    expect((lookalike as BridgeFailure).code).toBe('LOOKALIKE');
+    expect((lookalike as BridgeFailure).site).toBe('github.com');
+    expect(session.alive).toBe(true);
+    expect(script.mismatches).toEqual([]);
+    expect(script.exchanges).toEqual([]);
+  });
+});
+
+describe('Search in Hatchlock (picks)', () => {
+  const P = V.picks;
+
+  it('replays the picks exchange byte for byte: only the origin goes, one chosen login comes back, once', async () => {
+    expect(P.steps.map((s) => s.name)).toEqual(['pair.begin', 'pair.confirm', 'hello', 'candidates (none)', 'pick',
+      'candidates (picked)', 'secret (picked)', 'secret (picked, a second time)', 'pick (within 10 seconds)',
+      'pick (a field beyond the origin)', 'pick (lookalike)']);
+    expect(P.steps.find((s) => s.name === 'candidates (picked)')?.appAction).toBe('choose');
+    const script = new Script(P.steps.map((s) => ({ request: s.request, answer: s.answer })));
+    const bridge = new Bridge({ connect: script.connect, caller: P.caller, store: memoryPairingStore(), timeoutMs: 1000 });
+    await bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome');
+    nextNonce(P.extensionNonce);
+    await bridge.pairConfirm(JSON.parse(P.steps[1]!.request).code);
+    const session = bridge.session(P.instance)!;
+    const page = (host: string): PageInfo => ({ origin: `https://${host}`, scheme: 'https', host, port: 443 });
+    const NEW = page('new.example');
+
+    expect((await bridge.candidates(session, NEW)).candidates).toEqual([]);
+    await bridge.pick(session, NEW);
+    const listed = await bridge.candidates(session, NEW);
+    expect(listed.candidates).toHaveLength(1);
+    expect(listed.candidates[0]).toMatchObject({ title: 'GitHub', username: 'octo', match: 'picked',
+      matchedHost: 'new.example' });
+    const ref = listed.candidates[0]!.ref;
+    const secret = await bridge.secret(session, ref, NEW, 'password');
+    expect(new TextDecoder().decode(secret.secret.value)).toBe('github-password');
+    secret.wipe();
+    expect(await failure(bridge.secret(session, ref, NEW, 'password'))).toBe('NOT_FOUND');
+    expect(await failure(bridge.pick(session, page('other.example')))).toBe('RATE_LIMITED');
+    // the extension never sends more than the origin; the app refuses it all the same
+    const extra = await session.request({ type: 'pick', scheme: 'https', host: 'new.example', port: 443,
+      query: 'bank' });
+    expect(extra.kind === 'json' && extra.message.error).toBe('BAD_REQUEST');
+    let lookalike: unknown;
+    try {
+      await bridge.pick(session, page('github.com.evil.example'));
+    } catch (e) {
+      lookalike = e;
+    }
     expect((lookalike as BridgeFailure).code).toBe('LOOKALIKE');
     expect((lookalike as BridgeFailure).site).toBe('github.com');
     expect(session.alive).toBe(true);
