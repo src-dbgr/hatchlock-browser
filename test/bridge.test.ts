@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Bridge, parseCandidates, type Connection } from '../src/bridge/bridge';
+import { Bridge, parseCandidates, parseHealth, type Connection } from '../src/bridge/bridge';
 import { importPairingKey } from '../src/bridge/crypto';
 import { parseSecretFrame, secretFrame } from '../src/bridge/frames';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
@@ -757,5 +757,76 @@ describe('a login chosen in the app ("picked")', () => {
     expect(parseCandidates(A, answer(), 'new.example').candidates[0]?.match).toBe('picked');
     expect(() => parseCandidates(A, answer(), 'other.example')).toThrow(BridgeFailure);
     expect(() => parseCandidates(A, answer({ match: 'chosen' }), 'new.example')).toThrow(BridgeFailure);
+  });
+});
+
+describe('the password check of a candidate ("health")', () => {
+  const item = { ref: 'r1', title: 'T', username: 'u', matchedHost: 'example.com', match: 'exact', reprompt: false,
+    hasTotp: false };
+  const parse = (health: unknown, over: Record<string, unknown> = {}) => parseCandidates(A, { type: 'candidates',
+    vault: 'Personal', candidates: [{ ...item, health, ...over }] }, 'example.com').candidates[0]!.health;
+
+  it('takes the known flags, in their order', () => {
+    expect(parse(undefined)).toEqual([]);
+    expect(parse(['weak'])).toEqual(['weak']);
+    expect(parse(['weak', 'reused', 'old', 'breached'])).toEqual(['weak', 'reused', 'old', 'breached']);
+    expect(parse(['breached', 'weak'])).toEqual(['weak', 'breached']);
+  });
+
+  it('drops an unknown flag of a later app', () => {
+    expect(parse(['weak', 'expiring'])).toEqual(['weak']);
+    expect(parse(['expiring'])).toEqual([]);
+  });
+
+  it('ignores a malformed value without failing the answer', () => {
+    for (const bad of [null, 'weak', 1, true, { weak: true }, ['weak', 'weak'], [1], ['weak', null],
+      ['weak', 'reused', 'old', 'breached', 'other'], [['weak']], ['WEAK']]) {
+      expect(parse(bad)).toEqual([]);
+    }
+  });
+
+  it('takes healthUnavailable only as true, and nothing else from it', () => {
+    const view = (value: unknown) => parseCandidates(A, { type: 'candidates', vault: 'Personal', candidates: [item],
+      healthUnavailable: value }, 'example.com');
+    expect(view(true).healthUnavailable).toBe(true);
+    for (const value of [false, 'true', 1, null, undefined, {}]) {
+      expect(view(value).healthUnavailable).toBeUndefined();
+    }
+  });
+
+  it('never has flags for a re-prompt login', () => {
+    expect(parse(['weak', 'breached'], { reprompt: true })).toEqual([]);
+    expect(parseHealth(['weak'], true)).toEqual([]);
+  });
+
+  it('carries nothing but the flags', () => {
+    const health = parse(['weak', 'reused']);
+    expect(Object.keys(parseCandidates(A, { type: 'candidates', vault: 'Personal', candidates: [{ ...item,
+      health: ['weak'], password: 'x', score: 12, count: 3 }] }, 'example.com').candidates[0]!).sort())
+      .toEqual(['hasTotp', 'health', 'instance', 'match', 'matchedHost', 'ref', 'reprompt', 'title', 'username']);
+    expect(health.every((f) => typeof f === 'string')).toBe(true);
+  });
+
+  it('comes through a session, and health.show sends only the ref and the origin', async () => {
+    app.addInstance(A, 'UNLOCKED', [
+      { title: 'Weak', username: 'ann', password: 'pw', host: 'example.com', matchedHost: 'example.com',
+        match: 'exact', health: ['weak', 'reused'] },
+      { title: 'Broken', username: 'bob', password: 'pw', host: 'example.com', matchedHost: 'example.com',
+        match: 'exact', health: 'weak' },
+    ]);
+    await paired();
+    const session = (await connect())[0]!.session!;
+    const page: PageInfo = { origin: 'https://example.com', scheme: 'https', host: 'example.com', port: 443 };
+    const view = await bridge.candidates(session, page);
+    expect(view.candidates.map((c) => c.health)).toEqual([['weak', 'reused'], []]);
+    expect(session.alive).toBe(true);
+    await bridge.showHealth(session, view.candidates[0]!.ref, page);
+    expect(app.requests.at(-1)).toEqual({ type: 'health.show', ref: view.candidates[0]!.ref, scheme: 'https',
+      host: 'example.com', port: 443 });
+    expect(app.log).toContain('app:health:Weak');
+    expect(await code(bridge.showHealth(session, 'unknown-ref', page))).toBe('NOT_FOUND');
+    app.instances.get(A)!.healthError = 'RATE_LIMITED';
+    expect(await code(bridge.showHealth(session, view.candidates[0]!.ref, page))).toBe('RATE_LIMITED');
+    expect(session.alive).toBe(true);
   });
 });

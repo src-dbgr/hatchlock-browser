@@ -52,6 +52,13 @@ section "Browser bridge" (the protocol).
     optionally adding this website to it. Only the page's origin goes to the app, never a search;
     open the popup again and that one login is listed (*Chosen in Hatchlock*) for one fill within
     five minutes, with every check and budget of a fill.
+  * The app's password check beside each login: *Weak password*, *Used elsewhere*, *Over a year old*
+    and *Found in a leak* (the last only after you checked a leak list file in the app during this
+    unlock), and *Open in Hatchlock*, which opens the app's password check at that login. Only these
+    flags come from the app: never a password, a hash, a score or how many other entries share it; and
+    none for a login protected by re-prompt, nor for a password the extension saved or generated until you run
+    the check in the app. When the app had no room to run the check, the popup says the passwords are not
+    checked.
   * *Save this login* (under *Save or generate*): reads the username and the password you typed into
     the visible form at this click (the same visibility checks as a fill; a confirmation field must
     match) and sends them to the app, which proposes a new login for this website or a new password
@@ -144,8 +151,9 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   session. The relay forwards opaque frames and never sees a password or a code.
 * **What the extension can ask for:** the candidates of one origin (scheme, host, port: never a
   path or a full URL), one secret of one listed candidate, `copy` (the app copies a username, password or code of
-  one listed candidate to the system clipboard), `unpair`, and `pick` (a picker
-  in the app for the page's origin; the login chosen there comes with the next lookup). No listing, no
+  one listed candidate to the system clipboard), `unpair`, `pick` (a picker
+  in the app for the page's origin; the login chosen there comes with the next lookup), and `health.show` (the
+  app opens its password check at one listed candidate; only the ref and the page's origin go). No listing, no
   search. The app enforces its own budgets (20 secrets per unlock, 60 per pairing and day, then a
   click in the app per secret: `CONFIRM_IN_APP`), re-prompt (`REPROMPT`: confirm in the app), and
   shows every released secret as it happens.

@@ -8,8 +8,9 @@
  * a secret answer is handed to the caller, which wipes it after the fill.
  */
 
-import type {
-  CandidateView, CopyWhat, GenerateOptions, PageInfo, ProposalView, VaultView,
+import {
+  HEALTH_FLAGS, type CandidateView, type CopyWhat, type GenerateOptions, type HealthFlag, type PageInfo,
+  type ProposalView, type VaultView,
 } from '../shared/messages';
 import { lookalikeOf } from '../shared/origin';
 import { fromBase64, importPairingKey } from './crypto';
@@ -67,8 +68,23 @@ function text(value: unknown, max: number): string | null {
 }
 
 /**
+ * The optional `health` of a candidate: the app's flags, at most one of each. A value that is not an array of at most
+ * four distinct strings is ignored (no flags), never a protocol failure: a badge is advice, not part of a fill. An
+ * unknown flag (of a later app) is dropped; the result is in the order of {@link HEALTH_FLAGS}. None for a re-prompt
+ * login, whatever the answer says (the app never sends them there).
+ */
+export function parseHealth(value: unknown, reprompt: boolean): readonly HealthFlag[] {
+  if (value === undefined || reprompt || !Array.isArray(value) || value.length > HEALTH_FLAGS.length
+    || value.some((f) => typeof f !== 'string') || new Set(value).size !== value.length) {
+    return [];
+  }
+  return HEALTH_FLAGS.filter((f) => (value as string[]).includes(f));
+}
+
+/**
  * Checks a `candidates` answer for the page with host `pageHost`; anything malformed is a protocol failure, except
- * the optional `lookalike`, which is dropped if malformed and taken only from an answer without candidates.
+ * the optional `lookalike`, which is dropped if malformed and taken only from an answer without candidates, and the
+ * optional `health` of a candidate ({@link parseHealth}).
  */
 export function parseCandidates(instance: string, message: Message, pageHost: string): VaultView {
   const vault = text(message.vault, 200);
@@ -93,10 +109,12 @@ export function parseCandidates(instance: string, message: Message, pageHost: st
     if (c.match === 'picked' && matchedHost !== pageHost) {
       throw new BridgeFailure(PROTOCOL); // the app lists a chosen login only for the page it was chosen for
     }
-    return { instance, ref, title, username, matchedHost, match: c.match, reprompt: c.reprompt, hasTotp: c.hasTotp };
+    return { instance, ref, title, username, matchedHost, match: c.match, reprompt: c.reprompt, hasTotp: c.hasTotp,
+      health: parseHealth(c.health, c.reprompt) };
   });
   const lookalike = candidates.length === 0 ? lookalikeOf(message.lookalike, pageHost) : null;
-  return { instance, vault, candidates, truncated: message.truncated === true, lookalike };
+  return { instance, vault, candidates, truncated: message.truncated === true, lookalike,
+    ...(message.healthUnavailable === true ? { healthUnavailable: true } : {}) };
 }
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
@@ -481,6 +499,20 @@ export class Bridge {
       port: page.port }));
     throwIfError(message);
     if (message.type !== 'pick.pending' || text(message.expires, 40) === null) {
+      session.end();
+      throw new BridgeFailure(PROTOCOL);
+    }
+  }
+
+  /**
+   * `health.show`: the app opens its window (as `open`, at most once per 10 s) with its password check at the login
+   * of this ref. Only the ref and the page's origin go; the answer is a bare `ok`.
+   */
+  async showHealth(session: Session, ref: string, page: PageInfo): Promise<void> {
+    const message = json(session, await session.request({ type: 'health.show', ref, scheme: page.scheme,
+      host: page.host, port: page.port }));
+    throwIfError(message);
+    if (message.type !== 'ok') {
       session.end();
       throw new BridgeFailure(PROTOCOL);
     }

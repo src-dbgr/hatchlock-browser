@@ -17,7 +17,7 @@ const page = { origin: 'https://example.com', scheme: 'https' as const, host: 'e
 
 function candidate(over: Partial<CandidateView> = {}): CandidateView {
   return { instance: A, ref: 'ref-1', title: 'Example', username: 'ann', matchedHost: 'example.com', match: 'exact',
-    reprompt: false, hasTotp: false, ...over };
+    reprompt: false, hasTotp: false, health: [], ...over };
 }
 
 function readyView(candidates: CandidateView[], over: Partial<Extract<View, { kind: 'ready' }>> = {}): View {
@@ -143,6 +143,11 @@ const POPUP_STATES: readonly [string, View][] = [
   ['code offer, no username', readyView([candidate({ hasTotp: true, username: '' })],
     { codeOffer: { instance: A, ref: 'ref-1' } })],
   ['unsupported page', readyView([], { page: null, pageProblem: 'unsupported' })],
+  ['passwords not checked', readyView([candidate()], { vaults: [{ instance: A, vault: 'Personal',
+    candidates: [candidate()], truncated: false, lookalike: null, healthUnavailable: true }] })],
+  ['password check badges', readyView([candidate({ health: ['weak', 'reused', 'old', 'breached'], hasTotp: true }),
+    candidate({ ref: 'ref-2', title: '', username: '', match: 'site', matchedHost: 'login.example.com',
+      health: ['old'] })])],
 ];
 
 describe('popup: axe finds nothing in any state, in either language', () => {
@@ -372,6 +377,15 @@ describe('popup: announcements, focus and the unavailable state', () => {
     expect(described(confirmFill)).toContain('Fill the login of login.example.com into example.com?');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Fill' }));
+  });
+
+  it('Open in Hatchlock names its login and the badges it is about', async () => {
+    await openPopup('en', readyView([candidate({ health: ['weak', 'breached'] })]));
+    const link = screen.getByRole('button', { name: 'Open in Hatchlock' });
+    const described = (link.getAttribute('aria-describedby') ?? '').split(' ')
+      .map((id) => document.getElementById(id)!.textContent).join(' | ');
+    expect(described).toBe('Example | ann | Weak passwordFound in a leak');
+    expect(screen.getByRole('list', { name: 'Password health' }).querySelectorAll('li')).toHaveLength(2);
   });
 
   it('the disconnect confirmation takes the focus, Cancel gives it back', async () => {
