@@ -175,6 +175,27 @@ describe('popup: axe finds nothing in any state, in either language', () => {
         expect(await violations()).toEqual([]);
       });
 
+    it(`${locale}: a copied code with its countdown, and its expiry`, async () => {
+      const time = clock();
+      await openPopup(locale, readyView([candidate({ hasTotp: true })]), (r) => r.type === 'copy'
+        ? { outcome: { kind: 'copied', what: r.what, ...(r.what === 'totp' ? { period: 30, remaining: 2 } : {}) } }
+        : {}, time);
+      time.advance(600);
+      fireEvent.click(screen.getByRole('button', { name: t('action_copyCode') }));
+      await screen.findByText(t('notice_copiedCode'));
+      expect(screen.getByText(t('code_validFor', { seconds: 2 }))).toBeTruthy();
+      expect(await violations()).toEqual([]);
+      expectNoRawKeys();
+      time.advance(2000);
+      expect(screen.getAllByText(t('code_expired')).length).toBeGreaterThan(0);
+      expect(await violations()).toEqual([]);
+      time.advance(600);
+      fireEvent.click(screen.getByRole('button', { name: t('action_copyPassword') }));
+      await screen.findByText(t('notice_copiedPassword'));
+      expect(await violations()).toEqual([]);
+      expectNoRawKeys();
+    });
+
     it(`${locale}: the generate form and a proposal waiting for confirmation`, async () => {
       const time = clock();
       await openPopup(locale, readyView([candidate()]), (r) => r.type === 'generate-prepare'
@@ -261,12 +282,11 @@ describe('German', () => {
 
 describe('popup: announcements, focus and the unavailable state', () => {
   it('announces the state and a fresh notice politely, an error and a strong lookalike at once', async () => {
-    await openPopup('en', readyView([candidate({ hasTotp: true })]), (r) => (r.type === 'copy-code'
-      ? { outcome: { kind: 'done', what: 'copied' } } : { outcome: { kind: 'failed', code: 'FORM_HIDDEN' } }));
+    await openPopup('en', readyView([candidate({ hasTotp: true })]), (r) => (r.type === 'copy'
+      ? { outcome: { kind: 'copied', what: 'password' } } : { outcome: { kind: 'failed', code: 'FORM_HIDDEN' } }));
     expect(screen.getByRole('status').textContent).toBe('1 login for example.com.');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(
-      'Hatchlock copied the code. It clears the clipboard after 20 seconds.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy password' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Password copied — cleared in 20 s.'));
     fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
     await waitFor(() => expect(screen.getByRole('alert').textContent).toBe(
       'The login form is hidden or covered on this page.'));

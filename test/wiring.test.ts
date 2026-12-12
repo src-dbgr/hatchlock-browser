@@ -97,7 +97,7 @@ describe('the options page', () => {
   });
 
   const others: unknown[] = [{ type: 'view', tabId: 1 }, { type: 'fill', instance: 'a', ref: 'r', confirmed: true },
-    { type: 'fill-code', instance: 'a', ref: 'r' }, { type: 'copy-code', instance: 'a', ref: 'r' },
+    { type: 'fill-code', instance: 'a', ref: 'r' }, { type: 'copy', instance: 'a', ref: 'r', what: 'password' },
     { type: 'pair-begin' }, { type: 'pair-confirm', code: '123456' }, { type: 'start' }, { type: 'open-app' },
     { type: 'forget' }];
   for (const message of others) {

@@ -1,13 +1,15 @@
 /**
  * The toolbar popup (concept 3.3, 3.4, 4.1, 6.3, 7.2): status, pairing, the candidates of the current page, and the
- * clicks that fill. It is a surface of the browser, not of the page. It never sees a password or a code and never
- * asks for the master passphrase; every text from the vault is shown as text (textContent), never as markup.
+ * clicks that fill or copy. It is a surface of the browser, not of the page. It never sees a password or a code (the
+ * app copies them to the system clipboard itself) and never asks for the master passphrase; every text from the
+ * vault is shown as text (textContent), never as markup.
  */
 
 import { t, type MessageKey } from '../shared/i18n';
 import { displayHost } from '../shared/idn';
 import {
-  GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type GenerateOptions, type LookalikeView,
+  GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type CopyWhat, type GenerateOptions,
+  type LookalikeView,
   type Outcome, type ProposalView, type Request, type Response, type VaultView, type View,
 } from '../shared/messages';
 
@@ -34,6 +36,13 @@ interface Notice {
 
 /** The id of the hidden description of the action guard's buttons while they wait. */
 const GUARD_HINT_ID = 'guard-hint';
+
+/** The notice of each copy: the app clears the clipboard after 20 s. */
+const COPIED_TEXT: Readonly<Record<CopyWhat, MessageKey>> = {
+  username: 'notice_copiedUsername',
+  password: 'notice_copiedPassword',
+  totp: 'notice_copiedCode',
+};
 
 /** The text of each code whose message is fixed. */
 const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
@@ -125,7 +134,8 @@ function button(label: string, onClick: () => void, className = 'secondary', foc
 }
 
 /**
- * When the actions that act on the page or the connection (Fill, Fill code, Copy code, Disconnect) may be used: only
+ * When the actions that act on the page, the clipboard or the connection (Fill, Fill code, Copy username, Copy
+ * password, Copy code, Disconnect) may be used: only
  * after the popup has shown its content, with its window focused, for `delayMs` (click timing: a page that opens
  * Hatchlock just before the user clicks must not have that click land on Fill). The time restarts on every render
  * and when the window gets the focus back; without the focus the buttons are unavailable (`aria-disabled`).
@@ -134,7 +144,7 @@ export interface ActionGuard {
   readonly delayMs: number;
   now(): number;
   focused(): boolean;
-  /** Calls `fn` after `ms` milliseconds. */
+  /** Calls `fn` after `ms` milliseconds (also the tick of the copied code's countdown). */
   later(fn: () => void, ms: number): void;
   /** Reports the popup window gaining (true) and losing (false) the focus. */
   watchFocus(fn: (focused: boolean) => void): void;
@@ -192,6 +202,14 @@ export class Popup {
   private readonly status: HTMLElement;
   private readonly alert: HTMLElement;
   private entryIds = 0;
+  /**
+   * The copied code's countdown: until when (the guard's clock, ms) the code the app copied is valid. Shown under
+   * the notice and updated in place every second, without a render (which would restart the action guard) and
+   * without a live region: only its end is announced, once.
+   */
+  private codeValid: { readonly until: number; expired: boolean } | null = null;
+  /** Ends the ticks of an earlier countdown. */
+  private countdownRun = 0;
 
   constructor(private readonly options: PopupOptions) {
     this.content = el('div', undefined, 'content');
@@ -250,6 +268,7 @@ export class Popup {
       return;
     }
     this.setNotice(null);
+    this.stopCountdown();
     this.render();
     const response = await this.call(request);
     if (response === null) {
@@ -271,6 +290,9 @@ export class Popup {
       || outcome.kind === 'failed' && (request.type === 'save' || request.type === 'generate'))) {
       this.proposal = null;
     }
+    if (outcome?.kind === 'copied' && outcome.what === 'totp' && outcome.remaining !== undefined) {
+      this.startCountdown(outcome.remaining);
+    }
     if (outcome !== undefined) {
       if (outcome.kind === 'done' && outcome.what === 'filled') {
         this.options.close();
@@ -291,10 +313,10 @@ export class Popup {
     switch (outcome.kind) {
       case 'disconnected-locally':
         return info('notice_disconnectedLocally');
+      case 'copied':
+        return info(COPIED_TEXT[outcome.what]);
       case 'done':
         switch (outcome.what) {
-          case 'copied':
-            return info('notice_copied');
           case 'started':
             return info('notice_started');
           case 'opened':
@@ -323,6 +345,49 @@ export class Popup {
           action: OPEN_APP.has(outcome.code) ? 'open-app' : OPEN_SETTINGS.has(outcome.code) ? 'settings' : null,
           urgent: true };
     }
+  }
+
+  // ------------------------------------------------------------------ the copied code's countdown
+
+  private startCountdown(remaining: number): void {
+    const run = ++this.countdownRun;
+    this.codeValid = { until: this.options.guard.now() + remaining * 1000, expired: false };
+    this.options.guard.later(() => this.tick(run), 1000);
+  }
+
+  private stopCountdown(): void {
+    this.countdownRun++;
+    this.codeValid = null;
+  }
+
+  /** Whole seconds the copied code is still valid (0 once it has expired). */
+  private secondsLeft(): number {
+    const valid = this.codeValid;
+    return valid === null ? 0 : Math.max(0, Math.ceil((valid.until - this.options.guard.now()) / 1000));
+  }
+
+  private countdownText(): string {
+    const seconds = this.secondsLeft();
+    return seconds > 0 ? t('code_validFor', { seconds }) : t('code_expired');
+  }
+
+  /** Once a second: the number in place; at the end, the expiry text, announced politely once. */
+  private tick(run: number): void {
+    const valid = this.codeValid;
+    if (run !== this.countdownRun || valid === null || valid.expired) {
+      return;
+    }
+    const text = this.countdownText();
+    const shown = this.content.querySelector('[data-countdown]');
+    if (shown !== null) {
+      shown.textContent = text;
+    }
+    if (this.secondsLeft() === 0) {
+      valid.expired = true;
+      this.status.textContent = text; // the only announcement after the copy itself: a change of state
+      return;
+    }
+    this.options.guard.later(() => this.tick(run), 1000);
   }
 
   // ------------------------------------------------------------------ the action guard
@@ -422,6 +487,9 @@ export class Popup {
     const urgent: string[] = [];
     if (this.noticeFresh && this.notice !== null) {
       (this.notice.urgent ? urgent : polite).push(this.notice.text);
+      if (this.codeValid !== null) {
+        polite.push(this.countdownText()); // with the copy's notice, once; never every second
+      }
     }
     this.noticeFresh = false;
     const state = this.stateText();
@@ -522,6 +590,12 @@ export class Popup {
     if (this.notice !== null) {
       const box = el('div', undefined, 'notice');
       box.append(el('p', this.notice.text));
+      if (this.codeValid !== null) {
+        // not a live region: the copy was announced with its notice, and the expiry is announced once (tick)
+        const countdown = el('p', this.countdownText(), 'countdown muted');
+        countdown.dataset.countdown = '';
+        box.append(countdown);
+      }
       if (this.notice.action === 'open-app') {
         box.append(button(t('popup_openHatchlock'), () => void this.run({ type: 'open-app' }), 'secondary',
           'notice-open-app'));
@@ -970,11 +1044,19 @@ export class Popup {
       void this.run({ type: 'fill', instance: c.instance, ref: c.ref, confirmed: false });
     }, 'primary', 'fill', describedBy));
     if (c.hasTotp) {
-      actions.append(
-        this.guardedButton(t('action_fillCode'), () => void this.run({ type: 'fill-code', instance: c.instance,
-          ref: c.ref }), undefined, 'fill-code', describedBy),
-        this.guardedButton(t('action_copyCode'), () => void this.run({ type: 'copy-code', instance: c.instance,
-          ref: c.ref }), undefined, 'copy-code', describedBy));
+      actions.append(this.guardedButton(t('action_fillCode'), () => void this.run({ type: 'fill-code',
+        instance: c.instance, ref: c.ref }), undefined, 'fill-code', describedBy));
+    }
+    // the app copies: the value never comes into this popup (concept 5.3)
+    const copy = (what: CopyWhat, label: MessageKey, focus: string): HTMLButtonElement => this.guardedButton(
+      t(label), () => void this.run({ type: 'copy', instance: c.instance, ref: c.ref, what }), undefined, focus,
+      describedBy);
+    if (c.username !== '') {
+      actions.append(copy('username', 'action_copyUsername', 'copy-username'));
+    }
+    actions.append(copy('password', 'action_copyPassword', 'copy-password'));
+    if (c.hasTotp) {
+      actions.append(copy('totp', 'action_copyCode', 'copy-code'));
     }
     li.append(actions);
     return li;

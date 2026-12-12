@@ -168,12 +168,22 @@ describe('candidates', () => {
     await screen.findByText('The login form is hidden or covered on this page.');
   });
 
-  it('copies and fills codes for entries with one', async () => {
+  it('has the app copy the username, the password and the code, and fills codes for entries with one', async () => {
     await open(readyView([candidate({ hasTotp: true })]));
-    answer = () => ({ outcome: { kind: 'done', what: 'copied' } });
+    answer = () => ({ outcome: { kind: 'copied', what: 'totp', period: 30, remaining: 9 } });
     fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
-    await screen.findByText(/Hatchlock copied the code/);
-    expect(requests.at(-1)).toEqual({ type: 'copy-code', instance: A, ref: 'ref-1' });
+    await screen.findByText('Code copied — cleared in 20 s.');
+    expect(screen.getByText('The copied code is valid for 9 s more.')).toBeTruthy();
+    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'totp' });
+    answer = () => ({ outcome: { kind: 'copied', what: 'password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy password' }));
+    await screen.findByText('Password copied — cleared in 20 s.');
+    expect(document.querySelector('[data-countdown]')).toBeNull();
+    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'password' });
+    answer = () => ({ outcome: { kind: 'copied', what: 'username' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy username' }));
+    await screen.findByText('Username copied — cleared in 20 s.');
+    expect(requests.at(-1)).toEqual({ type: 'copy', instance: A, ref: 'ref-1', what: 'username' });
     answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fill code' }));
     await waitFor(() => expect(close).toHaveBeenCalled());
@@ -303,7 +313,8 @@ describe('the action guard (click timing)', () => {
     now = 1000;
     focused = true;
     timers = [];
-    answer = (request) => (request.type === 'view' ? { view } : { outcome: { kind: 'done', what: 'copied' } });
+    answer = (request) => (request.type === 'view' ? { view } : { outcome: { kind: 'copied', what: 'totp', period: 30,
+      remaining: 17 } });
     document.body.innerHTML = '<main id="app"></main>';
     const popup = new Popup({ root: document.getElementById('app')!, tabId: 3, close, openSettings,
       guard: { delayMs: 600, now: () => now, focused: () => focused,
@@ -341,9 +352,10 @@ describe('the action guard (click timing)', () => {
   };
   const fills = (): Request[] => requests.filter((r) => r.type !== 'view');
 
-  it('Fill, Fill code, Copy code and Disconnect are disabled and ignored for 600 ms after the list appears', async () => {
+  it('Fill, Fill code, the copy buttons and Disconnect are disabled and ignored for 600 ms after the list appears', async () => {
     await openGuarded(readyView([candidate({ hasTotp: true })]));
-    for (const name of ['Fill', 'Fill code', 'Copy code', 'Disconnect this browser']) {
+    for (const name of ['Fill', 'Fill code', 'Copy username', 'Copy password', 'Copy code',
+      'Disconnect this browser']) {
       const b = screen.getByRole<HTMLButtonElement>('button', { name });
       expect(waiting(b), name).toBe(true);
       // a click on the unavailable button does nothing

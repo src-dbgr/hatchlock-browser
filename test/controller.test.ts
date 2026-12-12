@@ -243,15 +243,23 @@ describe('fill', () => {
     expect(injector.calls.filter((c) => c.write)).toEqual([]);
   });
 
-  it('fills a code and copies a code through the app', async () => {
+  it('fills a code and has the app copy the code, the password and the username', async () => {
     const [exact] = await ready();
     injector.result = { ok: true, username: false, password: false, code: true };
     expect((await controller.handle({ type: 'fill-code', instance: A, ref: exact!.ref })).outcome)
       .toEqual({ kind: 'done', what: 'filled' });
     expect(injector.calls.at(-1)).toMatchObject({ mode: 'code', write: true, first: '654321' });
-    expect((await controller.handle({ type: 'copy-code', instance: A, ref: exact!.ref })).outcome)
-      .toEqual({ kind: 'done', what: 'copied' });
-    expect(app.copied).toEqual(['654321']);
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'totp' })).outcome)
+      .toEqual({ kind: 'copied', what: 'totp', period: 30, remaining: 17 });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'password' })).outcome)
+      .toEqual({ kind: 'copied', what: 'password' });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'username' })).outcome)
+      .toEqual({ kind: 'copied', what: 'username' });
+    expect(app.copied).toHaveLength(3);
+    expect(app.copied[0]).toBe('654321');
+    // nothing was written into the page and no secret frame was asked for by a copy
+    expect(injector.calls.filter((c) => c.write)).toHaveLength(1);
+    expect(app.requests.filter((r) => r.type === 'secret').map((r) => r.what)).toEqual(['totp']);
   });
 
   it('disconnects', async () => {
@@ -290,8 +298,8 @@ describe('the switches of the options page', () => {
     expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
     expect((await controller.handle({ type: 'fill', instance: A, ref: exact!.ref, confirmed: false })).outcome)
       .toEqual({ kind: 'done', what: 'filled' });
-    expect((await controller.handle({ type: 'copy-code', instance: A, ref: exact!.ref })).outcome)
-      .toEqual({ kind: 'done', what: 'copied' });
+    expect((await controller.handle({ type: 'copy', instance: A, ref: exact!.ref, what: 'totp' })).outcome)
+      .toMatchObject({ kind: 'copied', what: 'totp' });
   });
 
   it('reads the settings for every click, so a change applies to the next one', async () => {

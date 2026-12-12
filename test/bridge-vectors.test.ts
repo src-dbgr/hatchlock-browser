@@ -71,6 +71,10 @@ interface Vectors {
     instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
     appNonce: string; sessionKey: string; steps: (Step & { appAction?: string; answerText?: string })[];
   };
+  copies: {
+    instance: string; caller: string; pairingId: string; pairingKey: string; extensionNonce: string;
+    appNonce: string; sessionKey: string; steps: (Step & { appAction?: string; answerText?: string })[];
+  };
 }
 
 const FILE = new URL('./vectors/bridge-vectors.json', import.meta.url);
@@ -272,6 +276,11 @@ describe('the vectors file', () => {
     expect(V.relay.steps.map((s) => s.name)).toEqual(['status', 'attach A', 'pair.begin (A)', 'pair.confirm (A)',
       'hello (A)', 'attach B', 'hello (B)', 'candidates (A)', 'candidates (B)', 'secret (B)', 'detach B', 'secret (A)']);
     expect(V.relayRefusals.length).toBeGreaterThanOrEqual(11);
+    expect(V.copies.steps.map((s) => s.name)).toEqual(['pair.begin', 'pair.confirm', 'hello',
+      'candidates (github.com)', 'copy (username)', 'copy (password)', 'copy (a code of a login without one)',
+      'copy (unknown what)', 'candidates (accounts.shop.example)', 'copy (one-time code)',
+      'copyTotp (the earlier form)', 'candidates (bank.example)', 'copy (username of a protected login)',
+      'copy (password of a protected login)']);
   });
 });
 
@@ -628,5 +637,52 @@ describe('Search in Hatchlock (picks)', () => {
     expect(session.alive).toBe(true);
     expect(script.mismatches).toEqual([]);
     expect(script.exchanges).toEqual([]);
+  });
+});
+
+describe('copies by the app', () => {
+  const C = V.copies;
+
+  it('replays the copies exchange, every message byte for byte, and no answer holds a value', async () => {
+    expect(C.instance).toBe(T.instance);
+    const script = new Script(C.steps.map((s) => ({ request: s.request, answer: s.answer })));
+    const bridge = new Bridge({ connect: script.connect, caller: C.caller, store: memoryPairingStore(), timeoutMs: 1000 });
+    await bridge.pairBegin(await bridge.status(), 'Chrome', 'Chrome');
+    nextNonce(C.extensionNonce);
+    await bridge.pairConfirm(JSON.parse(C.steps[1]!.request).code);
+    const session = bridge.session(C.instance)!;
+    const page = (host: string): PageInfo => ({ origin: `https://${host}`, scheme: 'https', host, port: 443 });
+    const GITHUB = page('github.com');
+    let ref = (await bridge.candidates(session, GITHUB)).candidates[0]!.ref;
+    expect(await bridge.copy(session, ref, GITHUB, 'username')).toEqual({ what: 'username' });
+    expect(await bridge.copy(session, ref, GITHUB, 'password')).toEqual({ what: 'password' });
+    expect(await failure(bridge.copy(session, ref, GITHUB, 'totp'))).toBe('NO_TOTP');
+    // the extension never sends these two (its `copy` takes only username, password and totp, and it no longer
+    // sends `copyTotp`); sent raw here so that the sequence numbers of the exchange stay the app's
+    const raw = async (request: Record<string, unknown>): Promise<unknown> => {
+      const answer = await session.request(request);
+      return answer.kind === 'json' ? answer.message : 'frame';
+    };
+    expect(await raw({ type: 'copy', ref, scheme: 'https', host: 'github.com', port: 443, what: 'notes' }))
+      .toEqual({ type: 'error', error: 'BAD_REQUEST' });
+    const SHOP = page('accounts.shop.example');
+    ref = (await bridge.candidates(session, SHOP)).candidates[0]!.ref;
+    const code = await bridge.copy(session, ref, SHOP, 'totp');
+    expect(code).toEqual({ what: 'totp', period: 30, remaining: expect.any(Number) });
+    expect(code.remaining).toBeGreaterThanOrEqual(1);
+    expect(code.remaining).toBeLessThanOrEqual(30);
+    expect(await raw({ type: 'copyTotp', ref, scheme: 'https', host: 'accounts.shop.example', port: 443 }))
+      .toEqual({ type: 'ok' });
+    const BANK = page('bank.example');
+    ref = (await bridge.candidates(session, BANK)).candidates[0]!.ref;
+    expect(await bridge.copy(session, ref, BANK, 'username')).toEqual({ what: 'username' });
+    expect(await failure(bridge.copy(session, ref, BANK, 'password'))).toBe('REPROMPT');
+    expect(session.alive).toBe(true);
+    expect(script.mismatches).toEqual([]);
+    expect(script.exchanges).toEqual([]);
+    for (const s of C.steps.filter((x) => x.name.startsWith('copy'))) {
+      const answer = s.answerText ?? '';
+      expect(answer, s.name).not.toMatch(/github-password|bank-password|"octo"|"jane"|\d{6}/);
+    }
   });
 });

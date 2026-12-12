@@ -137,8 +137,25 @@
   "notice_disconnectedLocally": {
     "message": "This browser forgot its connection. Hatchlock could not be told: remove the pairing there (Settings, Browser extension)."
   },
-  "notice_copied": {
-    "message": "Hatchlock copied the code. It clears the clipboard after 20 seconds."
+  "notice_copiedUsername": {
+    "message": "Username copied — cleared in 20 s."
+  },
+  "notice_copiedPassword": {
+    "message": "Password copied — cleared in 20 s."
+  },
+  "notice_copiedCode": {
+    "message": "Code copied — cleared in 20 s."
+  },
+  "code_validFor": {
+    "message": "The copied code is valid for $SECONDS$ s more.",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "code_expired": {
+    "message": "The copied code has expired. Copy it again for the current one."
   },
   "notice_started": {
     "message": "Starting Hatchlock. Unlock it in its tab, then open this popup again."
@@ -344,6 +361,12 @@
   },
   "action_copyCode": {
     "message": "Copy code"
+  },
+  "action_copyUsername": {
+    "message": "Copy username"
+  },
+  "action_copyPassword": {
+    "message": "Copy password"
   },
   "action_disconnect": {
     "message": "Disconnect"

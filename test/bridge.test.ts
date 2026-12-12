@@ -169,8 +169,12 @@ describe('sessions', () => {
     const view = secret.secret.value;
     secret.wipe();
     expect([...view].every((b) => b === 0)).toBe(true);
-    await bridge.copyTotp(session, ref, PAGE);
-    expect(app.copied).toEqual(['123456']);
+    expect(await bridge.copy(session, ref, PAGE, 'totp')).toEqual({ what: 'totp', period: 30, remaining: 17 });
+    expect(await bridge.copy(session, ref, PAGE, 'password')).toEqual({ what: 'password' });
+    expect(await bridge.copy(session, ref, PAGE, 'username')).toEqual({ what: 'username' });
+    expect(app.copied).toEqual(['123456', 'pässword', 'ann']);
+    expect(app.requests.find((r) => r.type === 'copy')).toEqual({ type: 'copy', ref, scheme: 'https',
+      host: 'example.com', port: 443, what: 'totp' });
     // what went over the wire: only scheme, host and port of the page, never a URL or a path
     expect(app.requests[0]).toEqual({ type: 'candidates', scheme: 'https', host: 'example.com', port: 443 });
     // the relay saw nothing in clear after hello
@@ -245,8 +249,22 @@ describe('sessions', () => {
         (session) => bridge.candidates(session, PAGE)],
       ['candidates without a list', Buffer.from('{"type":"candidates","vault":"V"}'),
         (session) => bridge.candidates(session, PAGE)],
-      ['a copyTotp answer that is not ok', Buffer.from('{"type":"candidates","vault":"V","candidates":[]}'),
-        (session, ref) => bridge.copyTotp(session, ref, PAGE)],
+      ['a copy answer of another kind', Buffer.from('{"type":"ok"}'),
+        (session, ref) => bridge.copy(session, ref, PAGE, 'totp')],
+      ['a copy answer that names another value', Buffer.from('{"type":"copied","what":"username"}'),
+        (session, ref) => bridge.copy(session, ref, PAGE, 'password')],
+      ['a copy answer that carries a value', Buffer.from('{"type":"copied","what":"password","value":"pw"}'),
+        (session, ref) => bridge.copy(session, ref, PAGE, 'password')],
+      ['a code copy answer that carries the code', Buffer.from(
+        '{"type":"copied","what":"totp","period":30,"remaining":17,"code":"123456"}'),
+      (session, ref) => bridge.copy(session, ref, PAGE, 'totp')],
+      ['a code copy answer with more seconds left than its period', Buffer.from(
+        '{"type":"copied","what":"totp","period":30,"remaining":31}'),
+      (session, ref) => bridge.copy(session, ref, PAGE, 'totp')],
+      ['a code copy answer without its period', Buffer.from('{"type":"copied","what":"totp","remaining":3}'),
+        (session, ref) => bridge.copy(session, ref, PAGE, 'totp')],
+      ['a copy answer as a secret frame', frame('password', 'pw'),
+        (session, ref) => bridge.copy(session, ref, PAGE, 'password')],
       ['a secret frame where JSON belongs', frame('password', 'pw'),
         (session) => bridge.candidates(session, PAGE)],
     ];

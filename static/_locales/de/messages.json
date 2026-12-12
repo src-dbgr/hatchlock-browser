@@ -132,8 +132,25 @@
   "notice_disconnectedLocally": {
     "message": "Dieser Browser hat seine Verbindung vergessen. Hatchlock konnte nicht benachrichtigt werden: Entfernen Sie die Kopplung dort (Einstellungen, Browser)."
   },
-  "notice_copied": {
-    "message": "Hatchlock hat den Code kopiert. Die Zwischenablage wird nach 20 Sekunden geleert."
+  "notice_copiedUsername": {
+    "message": "Benutzername kopiert — wird nach 20 s geleert."
+  },
+  "notice_copiedPassword": {
+    "message": "Passwort kopiert — wird nach 20 s geleert."
+  },
+  "notice_copiedCode": {
+    "message": "Code kopiert — wird nach 20 s geleert."
+  },
+  "code_validFor": {
+    "message": "Der kopierte Code gilt noch $SECONDS$ s.",
+    "placeholders": {
+      "seconds": {
+        "content": "$1"
+      }
+    }
+  },
+  "code_expired": {
+    "message": "Der kopierte Code ist abgelaufen. Kopieren Sie ihn erneut für den aktuellen."
   },
   "notice_started": {
     "message": "Hatchlock wird gestartet. Entsperren Sie es in seinem Tab und öffnen Sie dann dieses Popup erneut."
@@ -334,6 +351,12 @@
   },
   "action_copyCode": {
     "message": "Code kopieren"
+  },
+  "action_copyUsername": {
+    "message": "Benutzername kopieren"
+  },
+  "action_copyPassword": {
+    "message": "Passwort kopieren"
   },
   "action_disconnect": {
     "message": "Kopplung aufheben"

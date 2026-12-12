@@ -1,6 +1,6 @@
 {
   "about" : "Known-answer vectors of the Hatchlock browser bridge (docs/API.md \"Browser bridge\"), written by the app's BridgeVectorsTest from its implementation and checked by the app and the browser extension. The format is described in bridge-vectors.md beside this file.",
-  "version" : 4,
+  "version" : 5,
   "keys" : [
     {
       "name" : "API.md example (Chromium)",
@@ -1203,6 +1203,161 @@
         "requestPlaintext" : "7b2274797065223a227069636b222c22736368656d65223a226874747073222c22686f7374223a226769746875622e636f6d2e6576696c2e6578616d706c65222c22706f7274223a3434337d",
         "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a224c4f4f4b414c494b45227d",
         "answerText" : "{\"type\":\"error\",\"error\":\"LOOKALIKE\"}"
+      }
+    ]
+  },
+  "copies" : {
+    "instance" : "0123456789abcdef",
+    "caller" : "chromium:abcdefghijklmnopabcdefghijklmnop",
+    "pairingId" : "39b772aef84dc78985a8a30b8e6cab11",
+    "pairingKey" : "0fc66008be46d84035d988947a579867e6eed1bd98ccbae15020dc24428d6537",
+    "extensionNonce" : "57b99a8686fa41f7365f631a309bba8a5594d278095ae15fd9fc29e649069968",
+    "appNonce" : "28e353af065065fb9396b1c99066e5e7f57b0d45b9ca0fa588e69530ad731105",
+    "sessionKey" : "6d967cc36c354a6cb183e6e4edbe60cbe1fdda31699a0591f656159a8d1a0e6e",
+    "steps" : [
+      {
+        "name" : "pair.begin",
+        "appRandom" : [
+          "01020304"
+        ],
+        "request" : "{\"type\":\"pair.begin\",\"browser\":\"Chrome\",\"label\":\"Chrome\"}",
+        "answer" : "{\"type\":\"pair.pending\",\"expires\":\"2026-12-10T10:02:00Z\",\"attempts\":3}"
+      },
+      {
+        "name" : "pair.confirm",
+        "appRandom" : [
+          "39b772aef84dc78985a8a30b8e6cab11",
+          "0fc66008be46d84035d988947a579867e6eed1bd98ccbae15020dc24428d6537"
+        ],
+        "request" : "{\"type\":\"pair.confirm\",\"code\":\"454530\"}",
+        "answer" : "{\"type\":\"paired\",\"pairingId\":\"39b772aef84dc78985a8a30b8e6cab11\",\"key\":\"D8ZgCL5G2EA12YiUeleYZ+bu0b2YzLrhUCDcJEKNZTc=\"}"
+      },
+      {
+        "name" : "hello",
+        "appRandom" : [
+          "28e353af065065fb9396b1c99066e5e7f57b0d45b9ca0fa588e69530ad731105"
+        ],
+        "request" : "{\"type\":\"hello\",\"pairingId\":\"39b772aef84dc78985a8a30b8e6cab11\",\"instance\":\"0123456789abcdef\",\"nonce\":\"V7mahob6Qfc2X2MaMJu6ilWU0ngJWuFf2fwp5kkGmWg=\"}",
+        "answer" : "{\"type\":\"hello\",\"nonce\":\"KONTrwZQZfuTlrHJkGbl5/V7DUW5yg+liOaVMK1zEQU=\",\"mac\":\"22tgv/XAAFBxoV2h0HXDQNZt8r/oIAC86cCergAFtPw=\"}",
+        "extensionRandom" : "57b99a8686fa41f7365f631a309bba8a5594d278095ae15fd9fc29e649069968"
+      },
+      {
+        "name" : "candidates (github.com)",
+        "appRandom" : [
+          "d289d2005ac844114c7c7aa911dce003"
+        ],
+        "request" : "{\"s\":1,\"c\":\"kCRwm8E+0/to00yLunQIkCBoqqnqiSXiblPuMVew1SC8V+y13NfPk733T58enG6Zvy0WVjRM5/t0s3pPD1e9Jss2ZF4Bu0/KwiHEle7pUJiK9QWGIg==\"}",
+        "answer" : "{\"s\":1,\"c\":\"c8phaFh8fo7jw5urTmDAhAE6ydQY1l+oAvyMWfrEkDXffgsWplY0o6LEZmish6/M25atSpnD1Y0LsqE7PXzp8PX7/D/jkiMBmqbeXW+mDI6qhCSQ197GkrZV0ZyJvhD9cBW9L6rcn5qF73qOL6jQWr4acUeLPGfP7xYydJSYA2YZw/0wX3WrOhmcpnXOF/BKJ9CUQ6DzVqej7M0B1fCY2cBoOWJaW0Im6NPa4sVQ1MsieeUn41COyn1Ax+tr5IDpBbU+ncd5Gnw6k5F/fjZPCs4UKQ==\"}",
+        "sequence" : 1,
+        "requestPlaintext" : "{\"type\":\"candidates\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a2263616e64696461746573222c227661756c74223a22776f726b222c2263616e64696461746573223a5b7b22726566223a22306f6e53414672495242464d6648717045647a674177222c227469746c65223a22476974487562222c22757365726e616d65223a226f63746f222c226d617463686564486f7374223a226769746875622e636f6d222c226d61746368223a226578616374222c22726570726f6d7074223a66616c73652c22686173546f7470223a66616c73657d5d7d",
+        "answerText" : "{\"type\":\"candidates\",\"vault\":\"work\",\"candidates\":[{\"ref\":\"0onSAFrIRBFMfHqpEdzgAw\",\"title\":\"GitHub\",\"username\":\"octo\",\"matchedHost\":\"github.com\",\"match\":\"exact\",\"reprompt\":false,\"hasTotp\":false}]}"
+      },
+      {
+        "name" : "copy (username)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":2,\"c\":\"+z2NEsYoorW97WRPEnxAv7rXfBZa9+tBVW5UOFG8Vz/y23n1mbYhR+q4LFhLx80nFOSw/H6lCjsrfpX24uuBmqAHfmkOyI7TMGRTazxkgILttE9V5W3cWHo6O8FTpKCTutpM5ITcHCOMGJUPXmgYF2yyNG+VHV+hW0y1RR4tgmQ=\"}",
+        "answer" : "{\"s\":2,\"c\":\"/a5qhJqPc5uYx2W4PAd4LzWfjZD5kQ7JGOlVXiTKZBFzikMvwAvxdI+7hN2Gh+TgzFPM\"}",
+        "sequence" : 2,
+        "requestPlaintext" : "{\"type\":\"copy\",\"ref\":\"0onSAFrIRBFMfHqpEdzgAw\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443,\"what\":\"username\"}",
+        "answerPlaintext" : "7b2274797065223a22636f70696564222c2277686174223a22757365726e616d65227d",
+        "answerText" : "{\"type\":\"copied\",\"what\":\"username\"}"
+      },
+      {
+        "name" : "copy (password)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":3,\"c\":\"KQqt5iTgS0F2pxDdFn93+X1LBh+cx34xwFoA5c6KCsIULzo/mLhsGdacWPtPqMypTLNb3xOqnoI0e9vt0NPtFjbCNHIoFztYXmiJl6n6FOlaTV9uW0qMjHLeLPmm9/p+8rAy2Jfy0U4aXU8eIjnlpylHbgFWhA5HUrutG3vZfZQ=\"}",
+        "answer" : "{\"s\":3,\"c\":\"wMDfn1/2KGQYG9/tHOj4xDyoAxlGulVEkg4h00LSHByh4DcSCSK8rVkIwCOT0DK2gui7\"}",
+        "sequence" : 3,
+        "requestPlaintext" : "{\"type\":\"copy\",\"ref\":\"0onSAFrIRBFMfHqpEdzgAw\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443,\"what\":\"password\"}",
+        "answerPlaintext" : "7b2274797065223a22636f70696564222c2277686174223a2270617373776f7264227d",
+        "answerText" : "{\"type\":\"copied\",\"what\":\"password\"}"
+      },
+      {
+        "name" : "copy (a code of a login without one)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":4,\"c\":\"gVbVB5jrNZie2Wu9Kr1GNAo6zyrh4MKyAXVc+tfLDZSiWLArF0ZIKjxDUD0qGu3nPS/pdqvNDHiWqzb0/EJuAEetLKi9XJBova6cH8c+6j2mcYBZ1hDyBpCfgDqM31HrXCac3IOrKUnoNJ/MMTGPGgo5KmErNgaSytqSqA==\"}",
+        "answer" : "{\"s\":4,\"c\":\"ni1J0SfVgTZC80GpTWB2WHyS3w+YWDVmyQ4gIHwH8qi5mBJN+pcFJ4usPRLs3uvlGME=\"}",
+        "sequence" : 4,
+        "requestPlaintext" : "{\"type\":\"copy\",\"ref\":\"0onSAFrIRBFMfHqpEdzgAw\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443,\"what\":\"totp\"}",
+        "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a224e4f5f544f5450227d",
+        "answerText" : "{\"type\":\"error\",\"error\":\"NO_TOTP\"}"
+      },
+      {
+        "name" : "copy (unknown what)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":5,\"c\":\"SpltuuL0gBMyAtMhBhQ8povaP2ZI17zsJgsqHx5jXfizG0kXJhB/kJYixX8hqUzM1zzY2A2baa7txpwO66QF+b/CgA2tasMz8yDEFTFXFjEYUfe030PBgBCYeIGkvwwMZc978DrxfNomulg9Kez6eFI9DVA3nU/IHxFm4p0=\"}",
+        "answer" : "{\"s\":5,\"c\":\"LnO6QMu006X+WXQ0uZ1L4ta8Dgryytp/Yy8s2c67k7uFUs1zy3pXLoEgc9Vvktv8LEs+47KO\"}",
+        "sequence" : 5,
+        "requestPlaintext" : "{\"type\":\"copy\",\"ref\":\"0onSAFrIRBFMfHqpEdzgAw\",\"scheme\":\"https\",\"host\":\"github.com\",\"port\":443,\"what\":\"notes\"}",
+        "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a224241445f52455155455354227d",
+        "answerText" : "{\"type\":\"error\",\"error\":\"BAD_REQUEST\"}"
+      },
+      {
+        "name" : "candidates (accounts.shop.example)",
+        "appRandom" : [
+          "bbce9c8a2cbed2be6fda1df894e646ea"
+        ],
+        "request" : "{\"s\":6,\"c\":\"8JVh5rzR/9iZvS0j4sUERpPsl09tmbRVQk0JH3UEZaQv7ugFARad1dbWoZ6v152DX2kjIVv4/wOXgrolLtqy0Ulju1UF4sUx+SmBxvpqOUMfn0ZBlLWktCucrQOV8P7T\"}",
+        "answer" : "{\"s\":6,\"c\":\"30GR6rioRbm9hRfOIVsn6wkrVd8yapw8ID3vo82CJKEie48Z+XS1Q+mYroKYy64UhiCloq5qyb7WDhKqDZkMZTp6tA/0C7X8y0nVZciguGAgXKJDWAsqEixVznfzxL2K74+16eVa2MuYpmVZ8Vgil0Al7Cg15L+A9GVV76z2X1TPken8pWK01iAwxJQmtCscM/yzKYNHlI9yb5G67OuXO0Vf23LsPYmaYFAY4LVOJJBgIpdTAFF7HQ0vAIYPS3zmNa1BTbf6xGlsGcmqfT1R5KPFV00CCNZA16w=\"}",
+        "sequence" : 6,
+        "requestPlaintext" : "{\"type\":\"candidates\",\"scheme\":\"https\",\"host\":\"accounts.shop.example\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a2263616e64696461746573222c227661756c74223a22776f726b222c2263616e64696461746573223a5b7b22726566223a22753836636969792d30723576326833346c4f5a473667222c227469746c65223a2253686f70222c22757365726e616d65223a226a6f65222c226d617463686564486f7374223a226163636f756e74732e73686f702e6578616d706c65222c226d61746368223a226578616374222c22726570726f6d7074223a66616c73652c22686173546f7470223a747275657d5d7d",
+        "answerText" : "{\"type\":\"candidates\",\"vault\":\"work\",\"candidates\":[{\"ref\":\"u86ciiy-0r5v2h34lOZG6g\",\"title\":\"Shop\",\"username\":\"joe\",\"matchedHost\":\"accounts.shop.example\",\"match\":\"exact\",\"reprompt\":false,\"hasTotp\":true}]}"
+      },
+      {
+        "name" : "copy (one-time code)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":7,\"c\":\"I2c1X4rx/DjYjdLluHZe9buMRtdmOaFiY1FCFtWvyTfDCHlke7wzkAO4uqydnqSiusPXPrh6ygBPv8NUNrdRVedNW21M20zlVA2hB8OBiNPcC+7J18iVe+etvrHFE/seY40A6VBcrUTauK5d0cH/woWncnmQAHU8lLAMX3poSwxoe9e8Nr25\"}",
+        "answer" : "{\"s\":7,\"c\":\"1yS7jOpCxhAizg+QfQ+Fp963iPPUE0Zqz71F5XBsiFpg+d6WYBn/RLeQt/XvAHggp4ZXtUwyuKcHt6NX9u4k4CRvVCidukS59F4=\"}",
+        "sequence" : 7,
+        "requestPlaintext" : "{\"type\":\"copy\",\"ref\":\"u86ciiy-0r5v2h34lOZG6g\",\"scheme\":\"https\",\"host\":\"accounts.shop.example\",\"port\":443,\"what\":\"totp\"}",
+        "answerPlaintext" : "7b2274797065223a22636f70696564222c2277686174223a22746f7470222c22706572696f64223a33302c2272656d61696e696e67223a32377d",
+        "answerText" : "{\"type\":\"copied\",\"what\":\"totp\",\"period\":30,\"remaining\":27}",
+        "appAction" : "advance2s"
+      },
+      {
+        "name" : "copyTotp (the earlier form)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":8,\"c\":\"zQ2TDbZUv3qyG7Q01cvn5qWkaKOZU5WpYMOLQEHgX6ohGRl7ooUnVM/CxSPN3rxZq6Jp4kIYvQVHZTp9mCnQK7VstKU8X1WhsvYqB8EdPQM0KsEWzpoA8Gew2MulTsmwVLqd7sLcs7Ip/qdeD34iXRRc72knwSrV/PfKvjo=\"}",
+        "answer" : "{\"s\":8,\"c\":\"v4fVTg65mZK018o3nZ79KMCLhIqSCLdTFuVNezw=\"}",
+        "sequence" : 8,
+        "requestPlaintext" : "{\"type\":\"copyTotp\",\"ref\":\"u86ciiy-0r5v2h34lOZG6g\",\"scheme\":\"https\",\"host\":\"accounts.shop.example\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a226f6b227d",
+        "answerText" : "{\"type\":\"ok\"}",
+        "appAction" : "advance2s"
+      },
+      {
+        "name" : "candidates (bank.example)",
+        "appRandom" : [
+          "b8fe5c885cfaf20e6b943b5025e07e33"
+        ],
+        "request" : "{\"s\":9,\"c\":\"eSi7kb455n+0RzOBdZq5eJrty9A/WD8WGE60/XUHhAiXN3IuBZd6lfLnMzLNvUXUXqsydOkFe4GjBYSlj2pXsXzOK4NSsuqAfOAyuj99BqtjA72iiYP2\"}",
+        "answer" : "{\"s\":9,\"c\":\"NkmGKoYPNUcQyA36sqhf3WY/A3PwVZgY+aIxhXsz8qNUTuJ/srARCJwe4nbMqllHdnzwBAZ9opSFjpoIS4B2SOOsND2EIY7ABIQBL85ypcbnMpuOxdW/p8GSh9QOsqJQD87LswNk33871g1Qa8/qC67mzzuXHF+jsUp4E0suCK+uff7MqZ0v207pC8/fuCl75jU7aGru1iMRyzsrB7Wv11Ud4cgcPttyY3EOm+Fr5j/JgWiZtrwTetnt7mPnRzq5xzy0nePBoTv1PYna5BZRbWI=\"}",
+        "sequence" : 9,
+        "requestPlaintext" : "{\"type\":\"candidates\",\"scheme\":\"https\",\"host\":\"bank.example\",\"port\":443}",
+        "answerPlaintext" : "7b2274797065223a2263616e64696461746573222c227661756c74223a22776f726b222c2263616e64696461746573223a5b7b22726566223a227550356369467a36386735726c4474514a65422d4d77222c227469746c65223a2242616e6b222c22757365726e616d65223a226a616e65222c226d617463686564486f7374223a2262616e6b2e6578616d706c65222c226d61746368223a226578616374222c22726570726f6d7074223a747275652c22686173546f7470223a747275657d5d7d",
+        "answerText" : "{\"type\":\"candidates\",\"vault\":\"work\",\"candidates\":[{\"ref\":\"uP5ciFz68g5rlDtQJeB-Mw\",\"title\":\"Bank\",\"username\":\"jane\",\"matchedHost\":\"bank.example\",\"match\":\"exact\",\"reprompt\":true,\"hasTotp\":true}]}"
+      },
+      {
+        "name" : "copy (username of a protected login)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":10,\"c\":\"/J1ikGp1SAkhPUifNWhV9nOPMJqRf1ED/0zosZ2dTxX568VBdthG77+IuaR4Z1pN4HqtqWpZ58EIQ8Hm77dos/vrfdf3Uu3pAX2UHAC2tH9C1FZppjGwOXRS/Dzz6o/jbfbV+LqBguOOuyHH23eLXBaz37sJw3lOJDtTyO3Pvh7SKQ==\"}",
+        "answer" : "{\"s\":10,\"c\":\"HGAl2Yg3ePHOmPeIOk1/VQ1vrMJYhDphO04SfLLiV9SM8fa4VszahkYUex6jjJBy1+aw\"}",
+        "sequence" : 10,
+        "requestPlaintext" : "{\"type\":\"copy\",\"ref\":\"uP5ciFz68g5rlDtQJeB-Mw\",\"scheme\":\"https\",\"host\":\"bank.example\",\"port\":443,\"what\":\"username\"}",
+        "answerPlaintext" : "7b2274797065223a22636f70696564222c2277686174223a22757365726e616d65227d",
+        "answerText" : "{\"type\":\"copied\",\"what\":\"username\"}"
+      },
+      {
+        "name" : "copy (password of a protected login)",
+        "appRandom" : [ ],
+        "request" : "{\"s\":11,\"c\":\"PVabul2evtx5QPEd72CLMsW8/UHqLozg96tA+0eTB/S/2qIsT1fjFA9KzfdJUtJorUTqj/O2cjCfcr1RmK7y60J3NIlBvILxFJmAswpUvWYnrSs3Jaf940SFODaIlKGOj7zYd3lPULWXU2PflRzSkN9bSQxpbgjWm6gDgMADQAI/Rg==\"}",
+        "answer" : "{\"s\":11,\"c\":\"eSC7d3YW2Ch/3PusMoUHXrDwIwj558T5FMc0D73mvxPbSb6DYeVdxyZWxznozmNuKqRX\"}",
+        "sequence" : 11,
+        "requestPlaintext" : "{\"type\":\"copy\",\"ref\":\"uP5ciFz68g5rlDtQJeB-Mw\",\"scheme\":\"https\",\"host\":\"bank.example\",\"port\":443,\"what\":\"password\"}",
+        "answerPlaintext" : "7b2274797065223a226572726f72222c226572726f72223a22524550524f4d5054227d",
+        "answerText" : "{\"type\":\"error\",\"error\":\"REPROMPT\"}"
       }
     ]
   }
