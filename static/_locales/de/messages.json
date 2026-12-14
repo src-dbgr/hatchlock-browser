@@ -68,6 +68,9 @@
   "err_frameRefused": {
     "message": "Dieser Frame gehört zu einer anderen Website, ist in einer Sandbox oder hat keine eigene Adresse. Es wurde nichts ausgefüllt."
   },
+  "err_tabNotOpened": {
+    "message": "Der neue Tab konnte nicht geöffnet werden."
+  },
   "err_notFound": {
     "message": "Dieses Login wurde in Hatchlock geändert. Öffnen Sie Hatchlock erneut."
   },
@@ -194,6 +197,9 @@
   "notice_opened": {
     "message": "Hatchlock hat sein Fenster in Ihrem Browser geöffnet."
   },
+  "notice_frameTabOpened": {
+    "message": "In einem neuen Tab geöffnet. Füllen Sie das Login dort aus."
+  },
   "notice_disconnected": {
     "message": "Die Kopplung dieses Browsers mit Hatchlock ist aufgehoben."
   },
@@ -265,6 +271,14 @@
   },
   "ready_frameOtherSite": {
     "message": "Das Anmeldeformular ist in einem Frame von $HOST$. Hatchlock füllt Logins nur auf der Seite selbst oder in Frames derselben Website aus. Öffnen Sie $HOST$ direkt, um es auszufüllen.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_frameOpenTab": {
+    "message": "$HOST$ in einem neuen Tab öffnen",
     "placeholders": {
       "host": {
         "content": "$1"

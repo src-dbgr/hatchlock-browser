@@ -77,6 +77,7 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   PAGE_CHANGED: 'err_pageChanged',
   NOT_TOP: 'err_pageChanged',
   FRAME_REFUSED: 'err_frameRefused',
+  TAB_NOT_OPENED: 'err_tabNotOpened',
   NOT_FOUND: 'err_notFound',
   NO_PASSWORD: 'err_noPassword',
   NO_TOTP: 'err_noTotp',
@@ -473,6 +474,9 @@ export class Popup {
       && outcome.kind !== 'disconnected-locally')) {
       return; // a failure, a proposal or a form belongs to the earlier page: dropped
     }
+    if (outcome.kind === 'done' && outcome.what === 'tab-opened') {
+      return; // the new tab is the one shown now: nothing to say about the earlier page
+    }
     this.setNotice({ text: t(outcome.kind === 'copied' ? 'notice_copiedPrevious' : 'notice_donePrevious'),
       action: null, urgent: false });
     if (this.view !== null) {
@@ -515,6 +519,8 @@ export class Popup {
             return info('notice_picking');
           case 'health-shown':
             return info('notice_healthShown');
+          case 'tab-opened':
+            return info('notice_frameTabOpened');
           default:
             return null;
         }
@@ -913,9 +919,18 @@ export class Popup {
       root.append(el('p', t('ready_http'), 'warning'));
     }
     // a login form in a frame that is not filled (concept 6.6): said, nothing offered for it
-    if (view.frameRefused !== undefined) {
-      root.append(el('p', view.frameRefused.reason === 'other-site'
-        ? t('ready_frameOtherSite', { host: displayHost(view.frameRefused.host) }) : t('ready_frameRefused'), 'notice'));
+    if (view.frameRefused?.reason === 'other-site') {
+      // the frame's host in full (Unicode and punycode), the same in the text and on the button that opens it
+      const host = displayHost(view.frameRefused.host);
+      const box = el('div', undefined, 'notice');
+      box.append(el('p', t('ready_frameOtherSite', { host })));
+      if (view.frameRefused.openable === true) {
+        box.append(button(t('ready_frameOpenTab', { host }), () => void this.run({ type: 'open-frame-tab' }),
+          'secondary', 'frame-open-tab'));
+      }
+      root.append(box);
+    } else if (view.frameRefused !== undefined) {
+      root.append(el('p', t('ready_frameRefused'), 'notice'));
     }
     if (view.codeOffer !== undefined) {
       this.codeOffer(root, view.codeOffer, view.vaults);

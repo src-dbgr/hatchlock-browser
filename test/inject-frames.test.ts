@@ -11,6 +11,7 @@ const LOGIN = '<form><input id="user" type="email" autocomplete="username">'
 
 const PAGES: Readonly<Record<string, string>> = {
   'https://login.idp.example/embed': LOGIN,
+  'https://login.idp.example/authorize?client_id=shop&state=s3cr3t': LOGIN,
   'https://shop.example/frame': LOGIN,
   'https://shop.example/sandboxed': LOGIN,
   'https://evil.example/fake': LOGIN,
@@ -96,9 +97,16 @@ describe('a login frame of another site', () => {
     const d = await page('<iframe src="https://login.idp.example/embed"></iframe>');
     const w = frameWindow(d, 0);
     expect(probeIn(w)).toEqual({ origin: 'https://login.idp.example', top: false, own: true, focused: false,
-      login: true, child: true });
+      login: true, child: true, address: 'https://login.idp.example/embed' });
     (w.document.getElementById('user') as HTMLInputElement).focus();
     expect(probeIn(w).focused).toBe(true);
+  });
+
+  it('the probe reports the frame\'s address without query and fragment (tokens, state)', async () => {
+    const d = await page('<iframe src="https://login.idp.example/authorize?client_id=shop&state=s3cr3t#t=1"></iframe>');
+    const w = frameWindow(d, 0);
+    expect(w.location.href).toContain('state=s3cr3t');
+    expect(probeIn(w).address).toBe('https://login.idp.example/authorize');
   });
 
   it('the top document\'s probe says it is the top', async () => {
@@ -199,7 +207,8 @@ describe('frames that are never filled', () => {
     const w = frameWindow(d, 0);
     w.document.body.innerHTML = LOGIN;
     expect(w.origin).toBe('https://shop.example'); // it inherits the embedding page's origin
-    expect(probeIn(w)).toMatchObject({ origin: 'https://shop.example', top: false, own: false, login: true });
+    expect(probeIn(w)).toMatchObject({ origin: 'https://shop.example', top: false, own: false, login: true,
+      address: null });
     expect(await fillIn(w, 'https://shop.example', true)).toEqual({ ok: false, reason: 'FRAME_REFUSED' });
     expect(value(w, 'pass')).toBe('');
   });
@@ -207,7 +216,7 @@ describe('frames that are never filled', () => {
   it('a data: document (an opaque origin, "null")', async () => {
     const d = await page(`<iframe src="data:text/html,${encodeURIComponent(LOGIN)}"></iframe>`);
     const w = frameWindow(d, 0);
-    expect(probeIn(w)).toMatchObject({ origin: 'null', own: false });
+    expect(probeIn(w)).toMatchObject({ origin: 'null', own: false, address: null });
     expect(await fillIn(w, 'null', true)).toEqual({ ok: false, reason: 'PAGE_CHANGED' });
     expect(await fillIn(w, 'https://shop.example', true)).toEqual({ ok: false, reason: 'PAGE_CHANGED' });
     expect(value(w, 'pass')).toBe('');

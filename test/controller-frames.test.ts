@@ -3,8 +3,8 @@
 // only on that document while the top page is still there, and that sandboxed frames and opaque origins are never
 // offered or filled.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Controller, chooseFrame, frameFillable, type InjectTarget, type Injector, type ProbedFrame,
-  type TabInfo } from '../src/background/controller';
+import { Controller, chooseFrame, frameFillable, frameTabUrl, type InjectTarget, type Injector, type ProbedFrame,
+  type TabInfo, type TabsApi } from '../src/background/controller';
 import { Bridge } from '../src/bridge/bridge';
 import { importPairingKey } from '../src/bridge/crypto';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
@@ -19,7 +19,7 @@ const TOP: InjectTarget = { tabId: TAB, frameId: 0, documentId: 'doc-top' };
 function frame(over: Partial<ProbedFrame> & { frameId: number; documentId?: string }): ProbedFrame {
   const { frameId, documentId, ...rest } = over;
   return { origin: 'https://login.idp.example', top: false, own: true, focused: false, login: false, child: true,
-    target: { tabId: TAB, frameId, documentId: documentId ?? `doc-${frameId}` }, ...rest };
+    address: null, target: { tabId: TAB, frameId, documentId: documentId ?? `doc-${frameId}` }, ...rest };
 }
 
 const top = (over: Partial<ProbedFrame> = {}): ProbedFrame => frame({ frameId: 0, documentId: 'doc-top', top: true,
@@ -310,5 +310,143 @@ describe('frames that are never filled', () => {
     const v = await view();
     expect(v.pageProblem).toBe('origin-mismatch');
     expect(app.requests).toEqual([]);
+  });
+});
+
+describe('frameTabUrl: the address a login frame of another site is opened at', () => {
+  const IDP_ORIGIN = 'https://login.idp.example';
+
+  it('keeps only the origin and the path of an http or https address of exactly the frame\'s origin', () => {
+    expect(frameTabUrl('https://login.idp.example/embed', IDP_ORIGIN)).toBe('https://login.idp.example/embed');
+    expect(frameTabUrl('https://login.idp.example/', IDP_ORIGIN)).toBe('https://login.idp.example/');
+    expect(frameTabUrl('http://intranet.example:8080/sso', 'http://intranet.example:8080'))
+      .toBe('http://intranet.example:8080/sso');
+    expect(frameTabUrl('https://xn--bcher-kva.example/login', 'https://xn--bcher-kva.example'))
+      .toBe('https://xn--bcher-kva.example/login');
+  });
+
+  it('drops query and fragment (tokens, state) even if a renderer reports them', () => {
+    expect(frameTabUrl('https://login.idp.example/authorize?client_id=shop&state=s3cr3t#code=abc', IDP_ORIGIN))
+      .toBe('https://login.idp.example/authorize');
+  });
+
+  it('never with credentials, another origin, an opaque origin or a non-web origin', () => {
+    expect(frameTabUrl('https://user:pass@login.idp.example/embed', IDP_ORIGIN)).toBeNull();
+    expect(frameTabUrl('https://user@login.idp.example/embed', IDP_ORIGIN)).toBeNull();
+    expect(frameTabUrl('https://evil.example/embed', IDP_ORIGIN)).toBeNull();
+    expect(frameTabUrl('http://login.idp.example/embed', IDP_ORIGIN)).toBeNull();
+    expect(frameTabUrl('https://login.idp.example:8443/embed', IDP_ORIGIN)).toBeNull();
+    expect(frameTabUrl('https://login.idp.example/embed', 'null')).toBeNull();
+    expect(frameTabUrl('https://login.idp.example/embed', 'https://login.idp.example/')).toBeNull();
+    expect(frameTabUrl('chrome-extension://abc/page.html', 'chrome-extension://abc')).toBeNull();
+    expect(frameTabUrl(null, IDP_ORIGIN)).toBeNull();
+    expect(frameTabUrl('', IDP_ORIGIN)).toBeNull();
+    expect(frameTabUrl('not a url', IDP_ORIGIN)).toBeNull();
+  });
+
+  it('never for opaque, about:, data:, blob:, javascript: or file: addresses', () => {
+    for (const address of ['about:blank', 'about:srcdoc', 'data:text/html,<form></form>',
+      'blob:https://login.idp.example/6f1c1e5e-1111-4222-8333-944444444444', 'javascript:alert(1)',
+      'file:///etc/passwd', 'ftp://login.idp.example/', 'view-source:https://login.idp.example/']) {
+      expect(frameTabUrl(address, IDP_ORIGIN), address).toBeNull();
+    }
+  });
+});
+
+describe('a login frame of another site: Open <host> in a new tab', () => {
+  let created: { url: string; openerTabId: number; active: boolean }[];
+  let createFails: boolean;
+
+  function withTabs(tabs: TabsApi): void {
+    const bridge = new Bridge({ connect: app.connect, caller: app.caller, store, timeoutMs: 200 });
+    controller = new Controller(bridge, tabs, injector, 'Chrome');
+  }
+
+  beforeEach(() => {
+    created = [];
+    createFails = false;
+    withTabs({ get: async () => tab, async create(properties) {
+      if (createFails) throw new Error('no tab');
+      created.push({ ...properties });
+      return {};
+    } });
+  });
+
+  const OPENABLE = { ...IDP, address: 'https://login.idp.example/embed' };
+
+  it('is offered for an http or https frame; the address stays in the background', async () => {
+    injector.list = [top(), OPENABLE];
+    const v = await view();
+    expect(v.frameRefused).toEqual({ reason: 'other-site', host: 'login.idp.example', openable: true });
+    expect(JSON.stringify(v)).not.toContain('/embed');
+    expect(app.requests.some((r) => r.host === 'login.idp.example')).toBe(false);
+  });
+
+  it('opens exactly the frame\'s address next to the tab, active, on the request; nothing is filled', async () => {
+    injector.list = [top(), OPENABLE];
+    await view();
+    expect(created).toEqual([]); // nothing opens before the click
+    expect((await controller.handle({ type: 'open-frame-tab' })).outcome).toEqual({ kind: 'done', what: 'tab-opened' });
+    expect(created).toEqual([{ url: 'https://login.idp.example/embed', openerTabId: TAB, active: true }]);
+    expect(injector.calls).toEqual([]);
+    expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
+  });
+
+  it('opens only origin and path, even if the probe reported a query or a fragment', async () => {
+    injector.list = [top(), { ...IDP, address: 'https://login.idp.example/authorize?state=s3cr3t#t=1' }];
+    await view();
+    await controller.handle({ type: 'open-frame-tab' });
+    expect(created.map((c) => c.url)).toEqual(['https://login.idp.example/authorize']);
+  });
+
+  it('never for a frame whose address is opaque, about:, data:, blob: or of another origin', async () => {
+    for (const address of [null, 'about:blank', 'about:srcdoc', 'data:text/html,x', 'javascript:alert(1)',
+      'blob:https://login.idp.example/6f1c1e5e-1111-4222-8333-944444444444', 'https://evil.example/embed']) {
+      injector.list = [top(), { ...IDP, address }];
+      const v = await view();
+      expect(v.frameRefused, String(address)).toEqual({ reason: 'other-site', host: 'login.idp.example' });
+      expect((await controller.handle({ type: 'open-frame-tab' })).outcome)
+        .toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    }
+    // an opaque (sandboxed) frame is refused as such, whatever address it claims
+    injector.list = [top(), { ...IDP, origin: 'null', address: 'https://login.idp.example/embed' }];
+    expect((await view()).frameRefused).toEqual({ reason: 'sandboxed' });
+    expect((await controller.handle({ type: 'open-frame-tab' })).outcome).toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    expect(created).toEqual([]);
+  });
+
+  it('nothing for a frame of the page\'s own origin, or without a view', async () => {
+    expect((await controller.handle({ type: 'open-frame-tab' })).outcome).toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    injector.list = [top(), { ...SAME, address: 'https://shop.example/frame' }];
+    expect((await view()).frameRefused).toBeUndefined();
+    expect((await controller.handle({ type: 'open-frame-tab' })).outcome).toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    expect(created).toEqual([]);
+  });
+
+  it('refuses when the top page moved on or the tab is no longer active', async () => {
+    injector.list = [top(), OPENABLE];
+    await view();
+    tab = { active: true, url: 'https://evil.example/' };
+    expect((await controller.handle({ type: 'open-frame-tab' })).outcome)
+      .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
+    tab = { active: false, url: 'https://shop.example/checkout' };
+    expect((await controller.handle({ type: 'open-frame-tab' })).outcome)
+      .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
+    expect(created).toEqual([]);
+  });
+
+  it('says so when the browser does not open the tab', async () => {
+    injector.list = [top(), OPENABLE];
+    await view();
+    createFails = true;
+    expect((await controller.handle({ type: 'open-frame-tab' })).outcome)
+      .toEqual({ kind: 'failed', code: 'TAB_NOT_OPENED' });
+  });
+
+  it('without tabs.create (another UI\'s tabs API) nothing is offered', async () => {
+    withTabs({ get: async () => tab });
+    injector.list = [top(), OPENABLE];
+    expect((await view()).frameRefused).toEqual({ reason: 'other-site', host: 'login.idp.example' });
+    expect((await controller.handle({ type: 'open-frame-tab' })).outcome).toEqual({ kind: 'failed', code: 'NOT_FOUND' });
   });
 });

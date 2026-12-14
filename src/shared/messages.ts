@@ -187,9 +187,12 @@ export type View =
     /**
      * The page's login form is in a frame that is not filled (concept 6.6): `sandboxed` (sandboxed, an opaque origin,
      * no address of its own, nested in another frame), or `other-site` (a frame of another origin than the page,
-     * named by its host; only frames of the page's own origin are filled).
+     * named by its host; only frames of the page's own origin are filled). `openable`: the frame has an http or https
+     * address of its own, which *Open <host> in a new tab* opens (`open-frame-tab`; the address stays in the
+     * background).
      */
-    readonly frameRefused?: { readonly reason: 'sandboxed' } | { readonly reason: 'other-site'; readonly host: string };
+    readonly frameRefused?: { readonly reason: 'sandboxed' }
+      | { readonly reason: 'other-site'; readonly host: string; readonly openable?: true };
   }
   | { readonly kind: 'error'; readonly code: string };
 
@@ -228,7 +231,9 @@ export type Request =
   /** *Open in Hatchlock*: the app shows its password check at this login (nothing comes back but "opened"). */
   | { readonly type: 'open-health'; readonly instance: string; readonly ref: string }
   /** *Fill* of a card or an identity into the page's payment or address form (concept 5.7). */
-  | { readonly type: 'fill-item'; readonly instance: string; readonly ref: string; readonly confirmed: boolean };
+  | { readonly type: 'fill-item'; readonly instance: string; readonly ref: string; readonly confirmed: boolean }
+  /** *Open <host> in a new tab*: the login frame of another site the last view named (it carries no address). */
+  | { readonly type: 'open-frame-tab' };
 
 /**
  * What a request did. `code` names a failure: a protocol error (CONFIRM_IN_APP, REPROMPT, RATE_LIMITED …), a fill
@@ -236,7 +241,7 @@ export type Request =
  */
 export type Outcome =
   | { readonly kind: 'done'; readonly what: 'filled' | 'started' | 'opened' | 'disconnected' | 'forgotten'
-    | 'created' | 'updated' | 'cancelled' | 'picking' | 'health-shown';
+    | 'created' | 'updated' | 'cancelled' | 'picking' | 'health-shown' | 'tab-opened';
     /** Only for a filled login, with *Copy the one-time code after filling a login* on and an entry with a code. */
     readonly code?: CodeAfterFill }
   /**
@@ -257,7 +262,7 @@ export interface Response {
 
 const TYPES = new Set(['view', 'panel-handoff', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel',
   'fill', 'fill-code', 'copy', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm',
-  'write-cancel', 'pick', 'open-health', 'fill-item']);
+  'write-cancel', 'pick', 'open-health', 'fill-item', 'open-frame-tab']);
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 /** The longest username the app saves (UTF-16 code units). */

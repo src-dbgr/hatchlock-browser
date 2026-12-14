@@ -67,6 +67,19 @@ describe('manifests', () => {
     });
   }
 
+  for (const target of ['chrome', 'firefox'] as const) {
+    it(`${target}: opening a login frame of another site in a new tab adds no permission (tabs.create needs none)`,
+      () => {
+        const m = manifest(target, { version: '1.2.3' });
+        expect(m.permissions).toEqual(EXPECTED_PERMISSIONS[target]);
+        for (const permission of ['tabs', 'webNavigation', 'webRequest']) {
+          expect(m.permissions as string[]).not.toContain(permission);
+        }
+        expect(m).not.toHaveProperty('host_permissions');
+        expect(m).not.toHaveProperty('optional_permissions');
+      });
+  }
+
   it('chrome: the side panel shows panel.html and adds only the sidePanel API permission, no host access', () => {
     const m = manifest('chrome', { version: '1.2.3' });
     expect(m.side_panel).toEqual({ default_path: 'panel.html' });

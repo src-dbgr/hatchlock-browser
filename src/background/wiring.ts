@@ -229,6 +229,9 @@ function isFillResult(value: unknown): value is FillResult {
   return typeof value === 'object' && value !== null && typeof (value as { ok?: unknown }).ok === 'boolean';
 }
 
+/** The longest frame address the probe may report (a longer one is not offered: no button). */
+const MAX_FRAME_ADDRESS = 2048;
+
 /** A frame probe's answer of exactly its shape; anything else describes no frame. */
 function isFrameProbe(value: unknown): value is FrameProbe {
   if (typeof value !== 'object' || value === null) {
@@ -236,7 +239,8 @@ function isFrameProbe(value: unknown): value is FrameProbe {
   }
   const v = value as Record<string, unknown>;
   return typeof v.origin === 'string' && typeof v.top === 'boolean' && typeof v.own === 'boolean'
-    && typeof v.focused === 'boolean' && typeof v.login === 'boolean' && typeof v.child === 'boolean';
+    && typeof v.focused === 'boolean' && typeof v.login === 'boolean' && typeof v.child === 'boolean'
+    && (v.address === null || (typeof v.address === 'string' && v.address.length <= MAX_FRAME_ADDRESS));
 }
 
 /**

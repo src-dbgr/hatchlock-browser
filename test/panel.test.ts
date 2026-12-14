@@ -156,6 +156,31 @@ describe('the side panel\'s UI (the popup in panel mode)', () => {
     expect(screen.queryByText(/page changed/i)).toBeNull();
   });
 
+  it('offers a login frame of another site in a new tab; the new tab then shown gets no word of it', async () => {
+    const shop: View = { ...ready('shop.example', []), frameRefused: { reason: 'other-site', host: 'login.idp.example',
+      openable: true } } as View;
+    answer = async () => ({ view: shop });
+    const panel = make();
+    await panel.start();
+    let release!: () => void;
+    answer = async (request) => {
+      if (request.type === 'open-frame-tab') {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return { outcome: { kind: 'done', what: 'tab-opened' } };
+      }
+      return { view: ready('login.idp.example', [candidate('r2', 'IdP')]) };
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Open login.idp.example in a new tab' }));
+    expect(requests.at(-1)).toEqual({ type: 'open-frame-tab' });
+    await panel.show(9); // the browser activates the new tab: the panel follows it
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByText('IdP')).toBeTruthy();
+    expect(screen.queryByText(/previous page/)).toBeNull();
+  });
+
   it('asks first where the background says so: only the click asks for the page, and keeps asking for it', async () => {
     answer = async (request) => ({ view: request.type === 'view' && request.show === 'https://example.com'
       ? ready('example.com', [candidate('r1', 'Example')]) : { kind: 'ask', page: page('example.com') } });

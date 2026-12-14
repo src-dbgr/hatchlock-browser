@@ -746,6 +746,34 @@ describe('logins inside a frame (concept 6.6)', () => {
     expect(screen.getByText(/bücher\.example/)).toBeTruthy();
   });
 
+  it('offers to open the frame of another site in a new tab, naming its host, and sends no address', async () => {
+    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example', openable: true } }));
+    answer = () => ({ outcome: { kind: 'done', what: 'tab-opened' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open login.idp.example in a new tab' }));
+    await screen.findByText('Opened in a new tab. Fill the login there.');
+    expect(requests.at(-1)).toEqual({ type: 'open-frame-tab' });
+  });
+
+  it('names the frame\'s host on the button in its Unicode form with the punycode', async () => {
+    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'xn--bcher-kva.example', openable: true } }));
+    expect(screen.getByRole('button', { name: 'Open bücher.example (xn--bcher-kva.example) in a new tab' }))
+      .toBeTruthy();
+  });
+
+  it('offers no new tab for a frame without an http or https address of its own, or a sandboxed one', async () => {
+    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example' } }));
+    expect(screen.queryByRole('button', { name: /new tab/ })).toBeNull();
+    await open(readyView([], { frameRefused: { reason: 'sandboxed' } }));
+    expect(screen.queryByRole('button', { name: /new tab/ })).toBeNull();
+  });
+
+  it('says when the new tab could not be opened', async () => {
+    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example', openable: true } }));
+    answer = () => ({ outcome: { kind: 'failed', code: 'TAB_NOT_OPENED' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Open login.idp.example in a new tab' }));
+    await screen.findByText('The new tab could not be opened.');
+  });
+
   it('says when the page\'s login form is in a frame that is never filled', async () => {
     await open(readyView([], { frameRefused: { reason: 'sandboxed' } }));
     expect(screen.getByText(/in a frame that Hatchlock does not fill/)).toBeTruthy();
