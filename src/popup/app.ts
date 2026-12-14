@@ -12,7 +12,7 @@ import {
   type CopyWhat, type GenerateOptions, type HealthFlag, type ItemView, needsSecondClick, PLAIN_HTTP_PARTS,
   SENSITIVE_PARTS,
   type LookalikeView,
-  type Outcome, type ProposalView, type Request, type Response, type VaultView, type View,
+  type Outcome, type PageInfo, type ProposalView, type Request, type Response, type VaultView, type View,
 } from '../shared/messages';
 
 export type Send = (request: Request) => Promise<Response>;
@@ -76,6 +76,7 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   NO_CODE_FIELD: 'err_noCodeField',
   PAGE_CHANGED: 'err_pageChanged',
   NOT_TOP: 'err_pageChanged',
+  FRAME_REFUSED: 'err_frameRefused',
   NOT_FOUND: 'err_notFound',
   NO_PASSWORD: 'err_noPassword',
   NO_TOTP: 'err_noTotp',
@@ -125,6 +126,11 @@ const PART_TEXT: Readonly<Record<string, MessageKey>> = {
   'address-level2': 'part_address', 'postal-code': 'part_address', 'country-name': 'part_address',
   bday: 'part_birthDate', 'bday-day': 'part_birthDate', 'bday-month': 'part_birthDate', 'bday-year': 'part_birthDate',
 };
+
+/** A page's host as the popup shows it, with its port if that is not the scheme's default. */
+function hostWithPort(page: PageInfo): string {
+  return displayHost(page.host) + (page.port === (page.scheme === 'https' ? 443 : 80) ? '' : `:${page.port}`);
+}
 
 /** "Name, E-mail, Birth date": the parts in words, each word once. */
 export function partsText(parts: readonly string[]): string {
@@ -777,10 +783,14 @@ export class Popup {
       this.message(root, this.pageProblemText(view.pageProblem));
       return;
     }
-    root.append(el('p', displayHost(page.host) + (page.port === (page.scheme === 'https' ? 443 : 80) ? ''
-      : `:${page.port}`), 'host'));
+    root.append(el('p', hostWithPort(page), 'host'));
     if (page.scheme === 'http') {
       root.append(el('p', t('ready_http'), 'warning'));
+    }
+    // a login form in a frame that is not filled (concept 6.6): said, nothing offered for it
+    if (view.frameRefused !== undefined) {
+      root.append(el('p', view.frameRefused.reason === 'other-site'
+        ? t('ready_frameOtherSite', { host: displayHost(view.frameRefused.host) }) : t('ready_frameRefused'), 'notice'));
     }
     if (view.codeOffer !== undefined) {
       this.codeOffer(root, view.codeOffer, view.vaults);

@@ -65,6 +65,9 @@
   "err_pageChanged": {
     "message": "Die Seite hat sich geändert. Öffnen Sie Hatchlock erneut."
   },
+  "err_frameRefused": {
+    "message": "Dieser Frame gehört zu einer anderen Website, ist in einer Sandbox oder hat keine eigene Adresse. Es wurde nichts ausgefüllt."
+  },
   "err_notFound": {
     "message": "Dieses Login wurde in Hatchlock geändert. Öffnen Sie Hatchlock erneut."
   },
@@ -259,6 +262,17 @@
   },
   "ready_http": {
     "message": "Diese Seite ist nicht verschlüsselt (http). Es werden nur Logins angeboten, die für http gespeichert sind."
+  },
+  "ready_frameOtherSite": {
+    "message": "Das Anmeldeformular ist in einem Frame von $HOST$. Hatchlock füllt Logins nur auf der Seite selbst oder in Frames derselben Website aus. Öffnen Sie $HOST$ direkt, um es auszufüllen.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_frameRefused": {
+    "message": "Das Anmeldeformular dieser Seite ist in einem Frame, den Hatchlock nicht ausfüllt: in einer Sandbox, in einem anderen Frame verschachtelt oder ohne eigene Adresse."
   },
   "ready_lookupMoreInApp": {
     "message": "Hatchlock bittet Sie, in der App weitere Abfragen zu erlauben."

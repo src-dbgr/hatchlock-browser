@@ -3,10 +3,10 @@
  * that they can be tested with a mocked runtime: who may send requests, and where the scripts are injected.
  */
 
-import { fillPage, probeOrigin, type FillResult } from '../page/inject';
+import { fillPage, probeFrame, probeOrigin, type FillResult, type FrameProbe } from '../page/inject';
 import { parseInlineRequest, parseRequest, type InlineOpenAnswer, type InlineOpenRequest, type Request,
   type Response } from '../shared/messages';
-import type { InjectTarget, Injector } from './controller';
+import type { InjectTarget, Injector, ProbedFrame } from './controller';
 
 /** The part of a message's sender that the gate looks at. */
 export interface Sender {
@@ -152,7 +152,7 @@ export function perUi<T>(make: () => T): { get(ui: string): T; prune(open: Reado
 /** The part of `scripting` the injector uses. */
 export interface Scripting {
   executeScript(injection: {
-    target: { tabId: number; frameIds?: number[]; documentIds?: string[] };
+    target: { tabId: number; frameIds?: number[]; documentIds?: string[]; allFrames?: boolean };
     world: 'ISOLATED';
     func: (...args: never[]) => unknown;
     args?: unknown[];
@@ -163,10 +163,21 @@ function isFillResult(value: unknown): value is FillResult {
   return typeof value === 'object' && value !== null && typeof (value as { ok?: unknown }).ok === 'boolean';
 }
 
+/** A frame probe's answer of exactly its shape; anything else describes no frame. */
+function isFrameProbe(value: unknown): value is FrameProbe {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const v = value as Record<string, unknown>;
+  return typeof v.origin === 'string' && typeof v.top === 'boolean' && typeof v.own === 'boolean'
+    && typeof v.focused === 'boolean' && typeof v.login === 'boolean' && typeof v.child === 'boolean';
+}
+
 /**
  * Probe and fill. Chrome addresses the fill to exactly the probed document (`documentIds`); a Chrome probe without
  * a documentId is treated as a page that cannot be filled, never as frame 0. Firefox has no documentId and uses
- * the tab's top frame, with the fill's own `self.origin` check (concept 7.2).
+ * the probed frame id, with the fill's own `self.origin` check (concept 7.2). The fill tells the script whether it
+ * must run in a frame or in the top document (concept 6.6): a frame id the browser gave, never one from a page.
  */
 export function injector(scripting: Scripting, target: 'chrome' | 'firefox'): Injector {
   const targetOf = (t: InjectTarget): { tabId: number; frameIds?: number[]; documentIds?: string[] } => {
@@ -192,9 +203,25 @@ export function injector(scripting: Scripting, target: 'chrome' | 'firefox'): In
       }
       return { origin: result.result, target: { tabId, frameId: 0, documentId } };
     },
+    async frames(tabId) {
+      // only the frames the extension may reach (the browser leaves out the others); Chrome: each with its document
+      const results = await scripting.executeScript({ target: { tabId, allFrames: true }, world: 'ISOLATED',
+        func: probeFrame });
+      const frames: ProbedFrame[] = [];
+      for (const result of results) {
+        const documentId = typeof result.documentId === 'string' && result.documentId !== '' ? result.documentId
+          : undefined;
+        if (!isFrameProbe(result.result) || !Number.isSafeInteger(result.frameId) || result.frameId < 0
+          || (target === 'chrome' && documentId === undefined)) {
+          continue;
+        }
+        frames.push({ ...result.result, target: { tabId, frameId: result.frameId, documentId } });
+      }
+      return frames;
+    },
     async fill(t, expectedOrigin, mode, write, first, second, values = {}, expected = []) {
       const [result] = await scripting.executeScript({ target: targetOf(t), world: 'ISOLATED',
-        func: fillPage, args: [expectedOrigin, mode, write, first, second, values, expected] });
+        func: fillPage, args: [expectedOrigin, mode, write, first, second, values, expected, t.frameId !== 0] });
       const value: unknown = result?.result;
       return isFillResult(value) ? value : null;
     },

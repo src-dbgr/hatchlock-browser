@@ -731,3 +731,27 @@ describe('cards and identities (concept 5.7)', () => {
     expect(screen.queryByRole('heading', { name: 'Identities' })).toBeNull();
   });
 });
+
+describe('logins inside a frame (concept 6.6)', () => {
+  it('names the frame of another site whose login form is not filled, and offers nothing for it', async () => {
+    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example' } }));
+    expect(screen.getByText('The login form is in a frame of login.idp.example. Hatchlock fills logins only on the '
+      + 'page itself or in frames of the same site. Open login.idp.example directly to fill it.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Fill' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
+  });
+
+  it('shows the frame\'s host as text, in its Unicode form with the punycode', async () => {
+    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'xn--bcher-kva.example' } }));
+    expect(screen.getByText(/bücher\.example/)).toBeTruthy();
+  });
+
+  it('says when the page\'s login form is in a frame that is never filled', async () => {
+    await open(readyView([], { frameRefused: { reason: 'sandboxed' } }));
+    expect(screen.getByText(/in a frame that Hatchlock does not fill/)).toBeTruthy();
+  });
+
+  it('explains a refused frame at the fill', () => {
+    expect(messageOf('FRAME_REFUSED')).toBe('This frame is of another site, sandboxed or has no address of its own. Nothing was filled.');
+  });
+});

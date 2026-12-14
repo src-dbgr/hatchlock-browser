@@ -162,3 +162,59 @@ describe('the injection target (L3)', () => {
     expect(s.calls).toEqual([{ tabId: 5, frameIds: [0] }, { tabId: 5, frameIds: [0] }]);
   });
 });
+
+describe('the frames (concept 6.6)', () => {
+  const probe = (origin: string, top = false) => ({ origin, top, own: true, focused: false, login: true,
+    child: !top });
+
+  function scripting(results: { frameId: number; documentId?: string; result?: unknown }[]):
+    Scripting & { calls: { target: unknown; args?: unknown[] }[] } {
+    const calls: { target: unknown; args?: unknown[] }[] = [];
+    return {
+      calls,
+      executeScript: async (injection) => {
+        calls.push({ target: injection.target, ...(injection.args === undefined ? {} : { args: injection.args }) });
+        return injection.args === undefined ? results
+          : [{ frameId: 3, result: { ok: true, username: true, password: true, code: false } }];
+      },
+    };
+  }
+
+  it('probes every frame it may reach, each with the frame id and document id the browser gave', async () => {
+    const s = scripting([
+      { frameId: 0, documentId: 'doc-top', result: probe('https://shop.example', true) },
+      { frameId: 3, documentId: 'doc-idp', result: probe('https://login.idp.example') },
+      { frameId: 4, result: probe('https://no-document-id.example') },
+      { frameId: 5, documentId: 'doc-5', result: 'https://login.idp.example' },
+      { frameId: 6, documentId: 'doc-6', result: { ...probe('https://x.example'), own: 'yes' } },
+      { frameId: 8, documentId: 'doc-8', result: { origin: 'https://x.example', top: false, own: true, focused: false,
+        login: true } },
+      { frameId: -1, documentId: 'doc-7', result: probe('https://x.example') },
+    ]);
+    const frames = await injector(s, 'chrome').frames!(5);
+    expect(s.calls[0]?.target).toEqual({ tabId: 5, allFrames: true });
+    expect(frames.map((f) => [f.target, f.origin])).toEqual([
+      [{ tabId: 5, frameId: 0, documentId: 'doc-top' }, 'https://shop.example'],
+      [{ tabId: 5, frameId: 3, documentId: 'doc-idp' }, 'https://login.idp.example'],
+    ]);
+  });
+
+  it('firefox: frames by their frame id', async () => {
+    const s = scripting([{ frameId: 3, result: probe('https://login.idp.example') }]);
+    const frames = await injector(s, 'firefox').frames!(5);
+    expect(frames.map((f) => f.target)).toEqual([{ tabId: 5, frameId: 3, documentId: undefined }]);
+  });
+
+  it('tells the fill script whether it must run in a frame or in the top document', async () => {
+    const s = scripting([]);
+    const chrome = injector(s, 'chrome');
+    await chrome.fill({ tabId: 5, frameId: 2, documentId: 'doc-2' }, 'https://shop.example', 'login', true, 'a', 'b');
+    await chrome.fill({ tabId: 5, frameId: 0, documentId: 'doc-top' }, 'https://shop.example', 'login', true, 'a', 'b');
+    await injector(s, 'firefox').fill({ tabId: 5, frameId: 2 }, 'https://shop.example', 'login', true, 'a', 'b');
+    expect(s.calls.map((c) => [c.target, c.args?.[7]])).toEqual([
+      [{ tabId: 5, documentIds: ['doc-2'] }, true],
+      [{ tabId: 5, documentIds: ['doc-top'] }, false],
+      [{ tabId: 5, frameIds: [2] }, true],
+    ]);
+  });
+});

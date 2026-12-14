@@ -69,6 +69,9 @@
   "err_pageChanged": {
     "message": "The page changed. Open Hatchlock again."
   },
+  "err_frameRefused": {
+    "message": "This frame is of another site, sandboxed or has no address of its own. Nothing was filled."
+  },
   "err_notFound": {
     "message": "This login changed in Hatchlock. Open Hatchlock again."
   },
@@ -264,6 +267,17 @@
   },
   "ready_http": {
     "message": "This page is not encrypted (http). Only logins saved for http are offered."
+  },
+  "ready_frameOtherSite": {
+    "message": "The login form is in a frame of $HOST$. Hatchlock fills logins only on the page itself or in frames of the same site. Open $HOST$ directly to fill it.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_frameRefused": {
+    "message": "The login form on this page is in a frame that Hatchlock does not fill: sandboxed, nested in another frame, or without an address of its own."
   },
   "ready_lookupMoreInApp": {
     "message": "Hatchlock asks you to allow more lookups in the app."

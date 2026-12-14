@@ -172,6 +172,12 @@ export type View =
     readonly codeOffer?: CodeOffer;
     /** The parts the page's payment and address forms would receive (autocomplete tokens), named before *Fill*. */
     readonly formParts?: { readonly card: readonly string[]; readonly identity: readonly string[] };
+    /**
+     * The page's login form is in a frame that is not filled (concept 6.6): `sandboxed` (sandboxed, an opaque origin,
+     * no address of its own, nested in another frame), or `other-site` (a frame of another origin than the page,
+     * named by its host; only frames of the page's own origin are filled).
+     */
+    readonly frameRefused?: { readonly reason: 'sandboxed' } | { readonly reason: 'other-site'; readonly host: string };
   }
   | { readonly kind: 'error'; readonly code: string };
 
