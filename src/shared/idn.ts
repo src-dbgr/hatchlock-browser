@@ -68,14 +68,21 @@ export function decodePunycode(input: string): string | null {
   }
 }
 
+/** The host with each A-label decoded (the host itself if it has none, or a label does not decode). */
+export function unicodeHost(host: string): string {
+  if (!/(^|\.)xn--/i.test(host)) {
+    return host;
+  }
+  return host.split('.').map((label) => {
+    if (!/^xn--/i.test(label)) return label;
+    return decodePunycode(label.slice(4).toLowerCase()) ?? label;
+  }).join('.');
+}
+
 /** The host for display: `unicode (punycode)` if any label is an A-label, else the host itself. */
 export function displayHost(host: string): string {
   if (!/(^|\.)xn--/i.test(host)) {
     return host;
   }
-  const labels = host.split('.').map((label) => {
-    if (!/^xn--/i.test(label)) return label;
-    return decodePunycode(label.slice(4).toLowerCase()) ?? label;
-  });
-  return `${labels.join('.')} (${host})`;
+  return `${unicodeHost(host)} (${host})`;
 }

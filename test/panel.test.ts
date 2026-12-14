@@ -157,7 +157,7 @@ describe('the side panel\'s UI (the popup in panel mode)', () => {
   });
 
   it('offers a login frame of another site in a new tab; the new tab then shown gets no word of it', async () => {
-    const shop: View = { ...ready('shop.example', []), frameRefused: { reason: 'other-site', host: 'login.idp.example',
+    const shop: View = { ...ready('shop.example', []), frameRefused: { reason: 'other-site', origin: 'https://login.idp.example',
       openable: true } } as View;
     answer = async () => ({ view: shop });
     const panel = make();

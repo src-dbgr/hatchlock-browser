@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, waitFor } from '@testing-library/dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Popup, messageOf } from '../src/popup/app';
+import { Popup, frameSiteText, messageOf } from '../src/popup/app';
 import type { CandidateView, LookalikeView, Request, Response, View } from '../src/shared/messages';
 
 const A = '0123456789abcdef';
@@ -404,6 +404,20 @@ describe('the action guard (click timing)', () => {
     expect(fills()).toEqual([{ type: 'fill', instance: A, ref: 'ref-1', confirmed: false }]);
   });
 
+  it('Open <host> in a new tab is guarded like Fill: unavailable and ignored during the delay', async () => {
+    await openGuarded(readyView([], { frameRefused: { reason: 'other-site', origin: 'https://login.idp.example',
+      openable: true } }));
+    const open = (): HTMLButtonElement => screen.getByRole<HTMLButtonElement>('button',
+      { name: 'Open login.idp.example in a new tab' });
+    expect(waiting(open())).toBe(true);
+    fireEvent.click(open());
+    expect(fills()).toEqual([]);
+    advance(600);
+    expect(waiting(open())).toBe(false);
+    fireEvent.click(open());
+    expect(fills()).toEqual([{ type: 'open-frame-tab' }]);
+  });
+
   it('without the focus nothing is armed; regaining the focus restarts the time', async () => {
     await openGuarded(readyView([candidate()]));
     advance(1000);
@@ -734,20 +748,40 @@ describe('cards and identities (concept 5.7)', () => {
 
 describe('logins inside a frame (concept 6.6)', () => {
   it('names the frame of another site whose login form is not filled, and offers nothing for it', async () => {
-    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example' } }));
-    expect(screen.getByText('The login form is in a frame of login.idp.example. Hatchlock fills logins only on the '
-      + 'page itself or in frames of the same site. Open login.idp.example directly to fill it.')).toBeTruthy();
+    await open(readyView([], { frameRefused: { reason: 'other-site', origin: 'https://login.idp.example' } }));
+    const notice = screen.getByText((_, node) => node?.tagName === 'P' && node.textContent === 'This page embeds a '
+      + 'login form of login.idp.example. Hatchlock fills only on the page itself or in frames of the same site.');
+    // the host set off as such (monospace), not as part of the sentence
+    expect(notice.querySelector('.host')?.textContent).toBe('login.idp.example');
+    expect(screen.queryByRole('button', { name: /new tab/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Fill' })).toBeNull();
     expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
   });
 
   it('shows the frame\'s host as text, in its Unicode form with the punycode', async () => {
-    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'xn--bcher-kva.example' } }));
+    await open(readyView([], { frameRefused: { reason: 'other-site', origin: 'https://xn--bcher-kva.example' } }));
     expect(screen.getByText(/bücher\.example/)).toBeTruthy();
   });
 
+  it('shows the whole origin for an http frame or one on another port than the default', async () => {
+    for (const [origin, shown] of [
+      ['http://bank.example', 'http://bank.example'],
+      ['https://bank.example:8443', 'https://bank.example:8443'],
+      ['http://bank.example:8443', 'http://bank.example:8443'],
+      ['https://bank.example', 'bank.example'],
+      ['http://xn--bcher-kva.example:8080', 'http://bücher.example:8080 (http://xn--bcher-kva.example:8080)'],
+    ] as const) {
+      expect(frameSiteText(origin), origin).toBe(shown);
+    }
+    await open(readyView([], { frameRefused: { reason: 'other-site', origin: 'http://bank.example:8443',
+      openable: true } }));
+    const b = screen.getByRole('button', { name: 'Open http://bank.example:8443 in a new tab' });
+    expect(b.querySelector('.host')?.textContent).toBe('http://bank.example:8443');
+    expect(document.querySelector('.notice p .host')?.textContent).toBe('http://bank.example:8443');
+  });
+
   it('offers to open the frame of another site in a new tab, naming its host, and sends no address', async () => {
-    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example', openable: true } }));
+    await open(readyView([], { frameRefused: { reason: 'other-site', origin: 'https://login.idp.example', openable: true } }));
     answer = () => ({ outcome: { kind: 'done', what: 'tab-opened' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open login.idp.example in a new tab' }));
     await screen.findByText('Opened in a new tab. Fill the login there.');
@@ -755,20 +789,20 @@ describe('logins inside a frame (concept 6.6)', () => {
   });
 
   it('names the frame\'s host on the button in its Unicode form with the punycode', async () => {
-    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'xn--bcher-kva.example', openable: true } }));
+    await open(readyView([], { frameRefused: { reason: 'other-site', origin: 'https://xn--bcher-kva.example', openable: true } }));
     expect(screen.getByRole('button', { name: 'Open bücher.example (xn--bcher-kva.example) in a new tab' }))
       .toBeTruthy();
   });
 
   it('offers no new tab for a frame without an http or https address of its own, or a sandboxed one', async () => {
-    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example' } }));
+    await open(readyView([], { frameRefused: { reason: 'other-site', origin: 'https://login.idp.example' } }));
     expect(screen.queryByRole('button', { name: /new tab/ })).toBeNull();
     await open(readyView([], { frameRefused: { reason: 'sandboxed' } }));
     expect(screen.queryByRole('button', { name: /new tab/ })).toBeNull();
   });
 
   it('says when the new tab could not be opened', async () => {
-    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example', openable: true } }));
+    await open(readyView([], { frameRefused: { reason: 'other-site', origin: 'https://login.idp.example', openable: true } }));
     answer = () => ({ outcome: { kind: 'failed', code: 'TAB_NOT_OPENED' } });
     fireEvent.click(screen.getByRole('button', { name: 'Open login.idp.example in a new tab' }));
     await screen.findByText('The new tab could not be opened.');

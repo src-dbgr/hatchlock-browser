@@ -187,12 +187,12 @@ export type View =
     /**
      * The page's login form is in a frame that is not filled (concept 6.6): `sandboxed` (sandboxed, an opaque origin,
      * no address of its own, nested in another frame), or `other-site` (a frame of another origin than the page,
-     * named by its host; only frames of the page's own origin are filled). `openable`: the frame has an http or https
-     * address of its own, which *Open <host> in a new tab* opens (`open-frame-tab`; the address stays in the
+     * named by its origin; only frames of the page's own origin are filled). `openable`: the frame has an http or
+     * https address of its own, which *Open <host> in a new tab* opens (`open-frame-tab`; the address stays in the
      * background).
      */
     readonly frameRefused?: { readonly reason: 'sandboxed' }
-      | { readonly reason: 'other-site'; readonly host: string; readonly openable?: true };
+      | { readonly reason: 'other-site'; readonly origin: string; readonly openable?: true };
   }
   | { readonly kind: 'error'; readonly code: string };
 

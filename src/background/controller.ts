@@ -37,7 +37,7 @@ export const FRAME_REFUSED = 'FRAME_REFUSED';
 
 /** Why the page's login frame is not offered (concept 6.6). */
 export type FrameRefusal = { readonly reason: 'sandboxed' }
-  | { readonly reason: 'other-site'; readonly host: string; readonly openable?: true };
+  | { readonly reason: 'other-site'; readonly origin: string; readonly openable?: true };
 
 export interface TabInfo {
   readonly active: boolean;
@@ -444,9 +444,9 @@ export class Controller {
       // named, never filled; it may be opened in a tab of its own (on the user's click), where it is the top page
       const frameTab = this.tabs.create === undefined ? null
         : frameTabUrl(chosen.frame.address, chosen.frame.origin);
-      const host = pageOf(chosen.frame.origin)!.host;
-      return { frame: null, frameTab,
-        refused: frameTab === null ? { reason: 'other-site', host } : { reason: 'other-site', host, openable: true } };
+      const origin = chosen.frame.origin; // checked by chooseFrame (frameFillable): an http or https origin
+      return { frame: null, frameTab, refused: frameTab === null ? { reason: 'other-site', origin }
+        : { reason: 'other-site', origin, openable: true } };
     }
     return { ...none, frame: chosen.frame };
   }

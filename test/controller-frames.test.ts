@@ -244,7 +244,7 @@ describe('a login inside a frame of another site', () => {
     injector.list = [top(), IDP];
     const v = await view();
     expect(v.page?.origin).toBe(SHOP);
-    expect(v.frameRefused).toEqual({ reason: 'other-site', host: 'login.idp.example' });
+    expect(v.frameRefused).toEqual({ reason: 'other-site', origin: 'https://login.idp.example' });
     expect(v.vaults.flatMap((x) => x.candidates).map((c) => c.title)).toEqual(['Shop']);
     expect(app.requests.some((r) => r.host === 'login.idp.example')).toBe(false);
   });
@@ -377,7 +377,7 @@ describe('a login frame of another site: Open <host> in a new tab', () => {
   it('is offered for an http or https frame; the address stays in the background', async () => {
     injector.list = [top(), OPENABLE];
     const v = await view();
-    expect(v.frameRefused).toEqual({ reason: 'other-site', host: 'login.idp.example', openable: true });
+    expect(v.frameRefused).toEqual({ reason: 'other-site', origin: 'https://login.idp.example', openable: true });
     expect(JSON.stringify(v)).not.toContain('/embed');
     expect(app.requests.some((r) => r.host === 'login.idp.example')).toBe(false);
   });
@@ -404,7 +404,7 @@ describe('a login frame of another site: Open <host> in a new tab', () => {
       'blob:https://login.idp.example/6f1c1e5e-1111-4222-8333-944444444444', 'https://evil.example/embed']) {
       injector.list = [top(), { ...IDP, address }];
       const v = await view();
-      expect(v.frameRefused, String(address)).toEqual({ reason: 'other-site', host: 'login.idp.example' });
+      expect(v.frameRefused, String(address)).toEqual({ reason: 'other-site', origin: 'https://login.idp.example' });
       expect((await controller.handle({ type: 'open-frame-tab' })).outcome)
         .toEqual({ kind: 'failed', code: 'NOT_FOUND' });
     }
@@ -446,7 +446,7 @@ describe('a login frame of another site: Open <host> in a new tab', () => {
   it('without tabs.create (another UI\'s tabs API) nothing is offered', async () => {
     withTabs({ get: async () => tab });
     injector.list = [top(), OPENABLE];
-    expect((await view()).frameRefused).toEqual({ reason: 'other-site', host: 'login.idp.example' });
+    expect((await view()).frameRefused).toEqual({ reason: 'other-site', origin: 'https://login.idp.example' });
     expect((await controller.handle({ type: 'open-frame-tab' })).outcome).toEqual({ kind: 'failed', code: 'NOT_FOUND' });
   });
 });

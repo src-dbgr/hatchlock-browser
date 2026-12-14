@@ -270,7 +270,7 @@
     "message": "Diese Seite ist nicht verschlüsselt (http). Es werden nur Logins angeboten, die für http gespeichert sind."
   },
   "ready_frameOtherSite": {
-    "message": "Das Anmeldeformular ist in einem Frame von $HOST$. Hatchlock füllt Logins nur auf der Seite selbst oder in Frames derselben Website aus. Öffnen Sie $HOST$ direkt, um es auszufüllen.",
+    "message": "Diese Seite bettet ein Anmeldeformular von $HOST$ ein. Hatchlock füllt nur auf der Seite selbst oder in Frames derselben Website aus.",
     "placeholders": {
       "host": {
         "content": "$1"

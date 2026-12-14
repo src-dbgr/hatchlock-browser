@@ -97,15 +97,17 @@ section "Browser bridge" (the protocol).
     of its own, and exactly one frame has the focused field (else exactly one frame has a password field), and
     that frame has **the top page's own origin** and is a direct child of it, the popup offers that origin's logins
     and Fill, the code, copies, Save and Generate act on that frame's document. **A login form in a frame of
-    another site** (an identity provider's sign-in embedded in a shop) is named, never filled: "The login form is
-    in a frame of `login.idp.example` … Open `login.idp.example` directly to fill it." The reason: a page can put
+    another site** (an identity provider's sign-in embedded in a shop) is named, never filled: "This page embeds a
+    login form of `login.idp.example`. Hatchlock fills only on the page itself or in frames of the same site." The
+    reason: a page can put
     a frame of another site into a sandbox that keeps that site's origin (an `<iframe sandbox>` whose attribute it
     removes after loading, or its own CSP `sandbox`, which the frame inherits), which switches off that site's own
     defences and which neither the frame nor the extension can see. Sandboxed frames, opaque origins, frames nested
     in other frames and frames without an address of their own (`about:srcdoc`, `about:blank`, `data:`, `blob:`)
     are never filled either; the popup says so. For a frame of another site with an `http` or `https` address of
-    its own, the notice offers *Open `<host>` in a new tab* (popup and side panel; the host in full, a punycode host
-    also in its Unicode form): your click opens that frame's page in a new tab next to the page, where it is the top
+    its own, the notice offers *Open `<host>` in a new tab* (popup and side panel; the host set off in monospace, the
+    whole origin such as `http://bank.example:8443` when the scheme is `http` or the port is not the default, a
+    punycode host also in its Unicode form; the button waits like *Fill* before it takes a click): your click opens that frame's page in a new tab next to the page, where it is the top
     page and fills as usual (its own lookup, with the usual lookalike checks). Only the frame's origin and path are
     opened, never its query or fragment; see *Frames* under *Security notes*.
   * *Disconnect this browser* deletes the key here and tells the app.
