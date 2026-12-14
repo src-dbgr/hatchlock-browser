@@ -1,8 +1,8 @@
 /**
  * The background (service worker in Chrome, event page in Firefox): wires the browser's APIs to the bridge and the
- * controller. It answers only the extension's own popup and the options page's *Disconnect*, and, while the user
- * has the inline menu on, that menu's one request (`inline-open`, from its content script) and the extension
- * window it opens: no `externally_connectable`, no message from a web page, no `postMessage` listener (concept 7.1,
+ * controller. It answers only the extension's own popup and side panels and the options page's *Disconnect*, and,
+ * while the user has the inline menu on, that menu's one request (`inline-open`, from its content script) and the
+ * extension window it opens: no `externally_connectable`, no message from a web page, no `postMessage` listener (concept 7.1,
  * 7.4). It logs nothing.
  */
 
@@ -15,6 +15,7 @@ import { SETTINGS_KEY, loadSettings } from '../shared/settings';
 import { Controller } from './controller';
 import { RecentFills } from './recent';
 import { InlineOpener, InlineRegistration, isFromInlineScript, type InlineApis } from './inline';
+import { PanelGate, route } from './panel';
 import { injector, listen, perUi, type Scripting } from './wiring';
 
 const api = extensionApi();
@@ -109,7 +110,14 @@ const opener = new InlineOpener(apis);
 if (TARGET === 'chrome') {
   void api.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => undefined);
 }
+// the side panels' first step for a page: show at once under a user action's grant, ask first under host permissions
+const gate = new PanelGate({
+  tabs: { get: (tabId) => api.tabs.get(tabId) },
+  hostAccess: (origin) => api.permissions.contains({ origins: [`${origin}/*`] }),
+  now: () => Date.now(),
+});
 api.windows.onRemoved.addListener((windowId) => {
+  controllers.windowClosed(windowId);
   void opener.windowClosed(windowId).then(() => {
     controllers.prune(opener.windowKeys());
   });
@@ -117,9 +125,9 @@ api.windows.onRemoved.addListener((windowId) => {
 
 let idle: ReturnType<typeof setTimeout> | undefined;
 
-listen(api.runtime, (request, ui) => {
+listen(api.runtime, (request, ui, windowId) => {
   clearTimeout(idle);
-  return controllers.get(ui).handle(request);
+  return route(request, ui, controllers.get(ui, windowId), gate);
 }, () => {
   idle = setTimeout(() => {
     bridge.closeAll();

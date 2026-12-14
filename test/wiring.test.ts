@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
-import { injector, isFromPopup, listen, type MessageRuntime, type Scripting, type Sender } from '../src/background/wiring';
-import type { InlineOpenAnswer, Response } from '../src/shared/messages';
+import { MAX_PANELS, injector, isFromPanel, isFromPopup, listen, parsePanelMessage, perUi, type MessageRuntime,
+  type Scripting, type Sender } from '../src/background/wiring';
+import type { InlineOpenAnswer, Request, Response } from '../src/shared/messages';
 
 const ID = 'mhcopiloajlhhfohjljlihddjfkhhnij';
 const POPUP = `chrome-extension://${ID}/popup.html`;
 const OPTIONS = `chrome-extension://${ID}/options.html`;
+const PANEL = `chrome-extension://${ID}/panel.html`;
+const TOKEN = 'AbCdEfGhIjKlMnOpQrSt_-';
+const OTHER = 'zzzzzzzzzzzzzzzzzzzzzz';
 
 /** A mocked runtime: `deliver` plays the browser handing a message to the background's listener. */
 function runtime() {
@@ -119,6 +123,88 @@ describe('the options page', () => {
       expect(await deliver({ type: 'disconnect' }, sender)).toEqual({ handled: false });
     }
     expect(handle).not.toHaveBeenCalled();
+  });
+});
+
+describe('the side panel', () => {
+  it('sends the popup\'s requests under its own token: each panel has its own UI, apart from the popup', async () => {
+    const { mock, deliver } = runtime();
+    const handle = vi.fn<(request: Request, ui: string, windowId?: number) => Promise<Response>>(async () => ({ view: { kind: 'locked' } }));
+    listen(mock, handle);
+    for (const request of [{ type: 'view', tabId: 5 }, { type: 'fill', instance: '0123456789abcdef', ref: 'r',
+      confirmed: false }, { type: 'disconnect' }]) {
+      expect(await deliver({ panel: TOKEN, window: 2, request }, { id: ID, url: PANEL })).toEqual({ handled: true,
+        response: { view: { kind: 'locked' } } });
+    }
+    await deliver({ panel: OTHER, window: 5, request: { type: 'view', tabId: 6 } }, { id: ID, url: PANEL });
+    expect(handle.mock.calls.map(([request, ui, windowId]) => [request.type, ui, windowId])).toEqual([
+      ['view', `panel:${TOKEN}`, 2], ['fill', `panel:${TOKEN}`, 2], ['disconnect', `panel:${TOKEN}`, 2],
+      ['view', `panel:${OTHER}`, 5]]);
+  });
+
+  const refused: [string, unknown, Sender][] = [
+    ['the panel page opened in a tab', { panel: TOKEN, window: 2, request: { type: 'view', tabId: 1 } },
+      { id: ID, url: PANEL, tab: { id: 3 } }],
+    ['another extension', { panel: TOKEN, window: 2, request: { type: 'view', tabId: 1 } },
+      { id: 'abcdefghijklmnopabcdefghijklmnop', url: PANEL }],
+    ['the panel with a query', { panel: TOKEN, window: 2, request: { type: 'view', tabId: 1 } }, { id: ID, url: `${PANEL}?x` }],
+    ['a bare request without a token', { type: 'view', tabId: 1 }, { id: ID, url: PANEL }],
+    ['a short token', { panel: 'abc', window: 2, request: { type: 'view', tabId: 1 } }, { id: ID, url: PANEL }],
+    ['no window', { panel: TOKEN, request: { type: 'view', tabId: 1 } }, { id: ID, url: PANEL }],
+    ['a window that is no number', { panel: TOKEN, window: '2', request: { type: 'view', tabId: 1 } },
+      { id: ID, url: PANEL }],
+    ['a token with other characters', { panel: 'AbCdEfGhIjKlMnOpQrSt/+', window: 2, request: { type: 'view', tabId: 1 } },
+      { id: ID, url: PANEL }],
+    ['a request of an unknown shape', { panel: TOKEN, window: 2, request: { type: 'secret', ref: 'x' } }, { id: ID, url: PANEL }],
+    ['the popup sending a panel message', { panel: TOKEN, window: 2, request: { type: 'view', tabId: 1 } }, { id: ID, url: POPUP }],
+  ];
+  for (const [name, message, sender] of refused) {
+    it(`ignores ${name}`, async () => {
+      const { mock, deliver } = runtime();
+      const handle = vi.fn(async (): Promise<Response> => ({}));
+      listen(mock, handle);
+      expect(await deliver(message, sender)).toEqual({ handled: false });
+      expect(handle).not.toHaveBeenCalled();
+    });
+  }
+
+  it('is recognised by the extension id, the exact URL and no tab', () => {
+    expect(isFromPanel({ id: ID, url: PANEL }, ID, PANEL)).toBe(true);
+    expect(isFromPanel({ id: ID, url: PANEL, tab: { id: 1 } }, ID, PANEL)).toBe(false);
+    expect(isFromPanel({ id: ID, url: POPUP }, ID, PANEL)).toBe(false);
+    expect(parsePanelMessage({ panel: TOKEN, window: 4, request: { type: 'view', tabId: 2 } })).toEqual({
+      ui: `panel:${TOKEN}`, windowId: 4, request: { type: 'view', tabId: 2 } });
+    expect(parsePanelMessage(null)).toBeNull();
+  });
+
+  it('keeps the views of the most recently used panels only; the popup and the windows are not affected', () => {
+    let made = 0;
+    const uis = perUi(() => ({ n: made++ }));
+    const popup = uis.get('popup');
+    const window = uis.get('window:1');
+    const first = uis.get('panel:p0', 1);
+    const second = uis.get('panel:p1', 1);
+    expect(uis.get('panel:p0')).toBe(first); // used again: now the most recent
+    for (let i = 2; i <= MAX_PANELS; i++) {
+      uis.get(`panel:p${i}`, 1);
+    }
+    // p1 was the least recently used: dropped, a new one is made on its next request; p0 stays
+    expect(uis.get('panel:p0')).toBe(first);
+    expect(uis.get('panel:p1')).not.toBe(second);
+    expect(uis.get('popup')).toBe(popup);
+    expect(uis.get('window:1')).toBe(window);
+  });
+
+  it('drops the views of the panels of a window that closed', () => {
+    let made = 0;
+    const uis = perUi(() => ({ n: made++ }));
+    const a = uis.get('panel:a', 1);
+    const b = uis.get('panel:b', 2);
+    const popup = uis.get('popup');
+    uis.windowClosed(1);
+    expect(uis.get('panel:a', 1)).not.toBe(a);
+    expect(uis.get('panel:b', 2)).toBe(b);
+    expect(uis.get('popup')).toBe(popup);
   });
 });
 

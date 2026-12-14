@@ -1,6 +1,6 @@
 # Accessibility
 
-The popup (and the small Hatchlock window the inline menu opens, which shows the same page), the settings page
+The popup (and the small Hatchlock window the inline menu opens and the side panel, which show the same page), the settings page
 and the button inside web pages aim at **WCAG 2.2 level AA**, in English and in German.
 
 ## What is in place
@@ -27,7 +27,8 @@ and the button inside web pages aim at **WCAG 2.2 level AA**, in English and in 
   outside every live region, and only its end ("The copied code has expired …") is announced, once;
   `role="alert"` for errors (a wrong code, a refused fill) and for the warning on a page that imitates a saved
   site. Each is said once, when it changes. The settings page announces "Saved.", a failed save, a refused
-  permission and the result of disconnecting. A fill closes the popup, so there is nothing to announce there.
+  permission and the result of disconnecting. A fill closes the popup, so there is nothing to announce there; the side panel stays open and announces "Login
+  filled." politely.
 * **Contrast:** text at least 4.5:1, borders, icons and the focus ring at least 3:1, in the light and the dark
   appearance (`test/contrast.test.ts` checks every pair of `static/theme.css`).
 * **Target size:** every button is at least 24 by 24 CSS pixels; the inline button is 24 by 24. The checkboxes and
@@ -64,6 +65,6 @@ and the button inside web pages aim at **WCAG 2.2 level AA**, in English and in 
 ## Not yet tested in a real browser
 
 The checks above run in jsdom. Still to be tried by hand in Chrome and Firefox: the announcements with a screen
-reader (NVDA, VoiceOver) in the toolbar popup and in the Hatchlock window; the focus handling in the real popup;
+reader (NVDA, VoiceOver) in the toolbar popup, in the Hatchlock window and in the side panel (Chrome) and sidebar (Firefox); the focus handling in the real popup;
 the inline button's focus ring and keyboard use on real pages; Windows High Contrast (forced colours); zoom to
 200 % and text spacing.

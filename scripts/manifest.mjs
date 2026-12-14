@@ -14,6 +14,12 @@ export function devKey(root) {
 
 export const PERMISSIONS = ['nativeMessaging', 'activeTab', 'scripting', 'storage'];
 
+/**
+ * Chrome needs the API permission `sidePanel` for the side panel (`side_panel`, `sidePanel.open`). It is no host
+ * permission, grants no access to any page and shows no install warning. Firefox's `sidebar_action` needs none.
+ */
+export const CHROME_PERMISSIONS = [...PERMISSIONS, 'sidePanel'];
+
 /** Asked for only when the user turns on the inline menu (options page); removed again when it is turned off. */
 export const OPTIONAL_HOST_PERMISSIONS = ['http://*/*', 'https://*/*'];
 
@@ -58,14 +64,25 @@ export function manifest(target, { version, key }) {
     return {
       ...common,
       ...(key === undefined ? {} : { key }),
+      // 116: sidePanel.open (the popup's *Open in side panel*)
       minimum_chrome_version: '116',
+      permissions: [...CHROME_PERMISSIONS],
       background: { service_worker: 'background.js' },
+      // the popup's UI in a panel that stays open (popup/panel.ts); the toolbar button still opens the popup
+      side_panel: { default_path: 'panel.html' },
     };
   }
   if (target === 'firefox') {
     return {
       ...common,
       background: { scripts: ['background.js'] },
+      // the popup's UI in the sidebar (popup/panel.ts); closed until the user opens it
+      sidebar_action: {
+        default_panel: 'panel.html',
+        default_title: '__MSG_extName__',
+        default_icon: { 16: icons[16], 32: icons[32] },
+        open_at_install: false,
+      },
       browser_specific_settings: {
         gecko: {
           id: GECKO_ID,

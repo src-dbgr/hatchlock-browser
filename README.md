@@ -106,6 +106,18 @@ section "Browser bridge" (the protocol).
     are never filled either; the popup says so.
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
+* **Side panel** (Chrome, Edge: the side panel; Firefox: the sidebar): the popup's content in a larger window that
+  stays open: the same status, logins of the active page and buttons, with the same checks. Open it with *Open in
+  side panel* in the popup (or from the browser's side panel or sidebar menu). It follows the active tab of its
+  window: on a tab switch or when the page starts loading, what it showed goes at once, and it asks again for the
+  page then shown. After *Fill* it stays open and says "Login filled."; a fill, save or copy that finishes after you
+  switched tabs only says "Done on the previous page." It reads a page only where the browser lets the extension
+  read it, which needs your click on the Hatchlock button (or its shortcut) on that page: opening or clicking in the
+  panel grants nothing (see *Side panel* under *Security notes*). Otherwise it says so and offers *Check again*; it
+  also checks again when it gets the focus back. While the menu inside the page is on (its permission to access the
+  websites you visit is granted), the panel could read every page, so it asks first: *Show logins for
+  `<host>`*, and only that click looks at the page and asks Hatchlock; another tab or page brings the button back
+  (except the page you opened the panel from with *Open in side panel*).
 * **Menu inside the page** (off by default; turn it on in the settings): a small Hatchlock button
   appears inside the right edge of the login field you click into. The button **never fills** and
   knows no login: clicking it opens Hatchlock's popup (where the browser allows an extension to
@@ -191,8 +203,9 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
 
 ## Security notes
 
-* **Permissions:** exactly `nativeMessaging`, `activeTab`, `scripting`, `storage` at install (the settings page
-  adds none). No host permissions at install, no `<all_urls>`, no content script in the manifest, no
+* **Permissions:** exactly `nativeMessaging`, `activeTab`, `scripting`, `storage` at install, and in Chrome and Edge
+  `sidePanel` (the API permission for the side panel: no access to any page, no install warning; Firefox's
+  `sidebar_action` needs none). The settings page adds none. No host permissions at install, no `<all_urls>`, no content script in the manifest, no
   `externally_connectable`, no clipboard permission, no network access (the extension pages' CSP is
   `default-src 'none'`). The only optional permission is `optional_host_permissions` `http://*/*` and
   `https://*/*`, requested only when you turn on the menu inside the page (in that click) and removed when you
@@ -298,16 +311,52 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
     every re-render, when the window gets the focus back, and on every pointer press or key press while the
     buttons are still unavailable (clicking on and on never gets through). A page that opens Hatchlock just before you click
     cannot have that click land on *Fill*.
-  * Each UI (the toolbar popup, each window) keeps its own view and candidates in the background, so a *Fill*
-    always acts on the tab that UI showed.
+  * Each UI (the toolbar popup, each window, each side panel) keeps its own view and candidates in the background,
+    so a *Fill* always acts on the tab that UI showed.
   * What the page can still do: keep the button from working, or make it appear while you are about to click;
     such a click opens the Hatchlock popup or window, which shows what it would fill and where.
+* **Side panel and `activeTab`:** the browsers grant `activeTab` only for a user action on the extension: Chrome
+  for a click on the toolbar button, its keyboard shortcut, a context menu item or an omnibox suggestion, until the
+  tab loads a page of another site or closes; Firefox for the toolbar button, a page action, a context menu item or a
+  `commands` shortcut, until the tab loads any other document. Neither documents a grant for opening the side panel
+  or sidebar, or for a click inside it, so the extension assumes none. The panel therefore works on a tab only after
+  you clicked the Hatchlock button (or used its shortcut) on that page (then also later, after switching back, while
+  the grant lasts), or while the optional host permissions of the menu inside the page are granted. On any other tab
+  the browser withholds the tab's URL; the background then answers `no-grant` **without probing the page or sending
+  its address to the app**, and the panel says "Click the Hatchlock button … on this page". *Open in side panel* in
+  the popup opens it during the popup's own click (`sidePanel.open`, Chrome 116; `sidebarAction.open`, Firefox), so
+  the tab the popup was opened for is granted at once. The toolbar button keeps opening the popup.
+  * **Under the host permissions** (menu inside the page on), every page is readable, and building the view would
+    probe each page you visit and send each origin to the app. So the background first checks
+    `permissions.contains` for the page's origin: if it holds a host permission, it answers `ask` (the page's host
+    from the tab's URL only) without probing the page or sending its address to the app, and the panel shows *Show
+    logins for `<host>`*; only that click (a `view` with `show`) builds the view. A tab switch or a page load asks
+    again. One exception, the hand-off: *Open in side panel* tells the background (before the panel exists) the tab
+    and origin the popup showed under its own click's grant; the panel's first view of exactly that tab and origin,
+    within 30 seconds, is built at once, once. Without host permissions a readable page can only come from your action
+    on it (`activeTab`), and its view is built at once.
+  * Every such decision is bound to an origin: the one the background let through, or the one the click approved
+    (`show` carries it). The view, and the views after *Start Hatchlock* or the pairing, is built only while the tab
+    still shows exactly that origin; for another one (the tab navigated in between) the answer is `ask` for the new
+    page, before anything is probed or sent to the app.
+  * The panel's requests reach the background as `{ panel, window, request }`, accepted only from the extension's own
+    `panel.html`, not in a tab; `panel` is a random 128-bit name the panel chose when it loaded, so each window's
+    panel has its own view and candidates. The background keeps those of the 8 most recently used panels and drops
+    a panel's when its window closes. Every click is checked against the tab and origin of that panel's last view, as
+    in the popup: the tab must still be the active one and show the same origin (`PAGE_CHANGED` otherwise), and the
+    fill goes into exactly the probed document.
+  * A panel never shows the logins of a tab other than the active one of its window: on a tab switch, or when the
+    shown tab starts loading, it drops its view (with any confirmation or proposal) before it asks again, and an
+    answer that arrives for a tab or page it no longer shows is dropped. Of a fill, save or copy still on its way only
+    that it was done is shown ("Done on the previous page.", "Copied on the previous page — cleared in 20 s."), never
+    anything of the earlier page; a failure or a proposal for it is dropped. The 600 ms guard of *Fill* restarts with
+    every new view.
 * **Secrets in the extension:** only the background sees one, for one fill. Decrypted bytes are
   overwritten right after use; nothing secret is written to any storage or log (there are no
   `console` calls; the build fails if one appears). JavaScript strings cannot be wiped: the value
   passed to the page exists as a string for the duration of the fill, as the concept states (8).
 * **Messages to the background:** from the extension's own pages, recognised by the extension id and the
-  exact page URL: the popup may send its requests; the settings page may send only `disconnect` (no view, no
+  exact page URL: the popup and the side panel (not in a tab, each panel under its own name) may send their requests; the settings page may send only `disconnect` (no view, no
   candidates, no fill). While the menu inside the page is on: `inline-open` from its content script and the
   popup's requests from the extension window it opened, each through its own gate (above). Settings are read
   and validated on every fill; anything unknown or malformed falls back to the default.
@@ -397,7 +446,7 @@ you only, and remove it when you stop developing.
 src/bridge/       crypto (HKDF, HMAC, AES-GCM, base64), secret frames, relay port, session, bridge, pairing store
 src/background/   the background: browser APIs (main.ts), sender gate and injection (wiring.ts), the answers (controller.ts)
 src/page/         the probe and fill functions injected into the page; the inline menu's content script
-src/popup/        the popup
+src/popup/        the popup, also in the side panel (panel.ts: which tab it shows, opening it)
 src/options/      the settings page
 src/shared/       popup/background messages, settings, page origin, browser name, host display (punycode), texts
 static/           popup.html, options.html, theme.css (colours, light and dark), popup.css, options.css, icons

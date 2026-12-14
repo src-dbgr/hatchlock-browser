@@ -5,6 +5,8 @@
  * the background is the only part of the extension that sees a secret (concept 7.1).
  */
 
+import { pageOf } from './origin';
+
 export interface PageInfo {
   /** As `URL.origin` serialises it, e.g. `https://example.com`. */
   readonly origin: string;
@@ -144,8 +146,13 @@ export type CodeAfterFill =
   | { readonly copied: true; readonly period: number; readonly remaining: number }
   | { readonly copied: false; readonly code: string };
 
-/** Why the page gets no candidates. */
-export type PageProblem = 'unsupported' | 'origin-mismatch';
+/**
+ * Why the page gets no candidates. `no-grant`: the browser does not let the extension read the active tab (its URL
+ * is not given): there is no `activeTab` grant for it and no host permission. The toolbar popup always has one (its
+ * click grants it) except on pages the browser never grants (`chrome://` …); the side panel, which stays open
+ * across tab switches, has one only after the user invoked Hatchlock on that page (button, shortcut).
+ */
+export type PageProblem = 'unsupported' | 'origin-mismatch' | 'no-grant';
 
 export type View =
   | { readonly kind: 'no-host' }
@@ -157,6 +164,11 @@ export type View =
   | { readonly kind: 'revoked' }
   | { readonly kind: 'rogue' }
   | { readonly kind: 'no-access' }
+  /**
+   * The side panel only: the page could be read through the inline menu's host permissions, not through a fresh
+   * user action on it, so nothing was probed and nothing went to the app; the panel offers *Show logins for <host>*.
+   */
+  | { readonly kind: 'ask'; readonly page: PageInfo }
   | {
     readonly kind: 'ready';
     readonly page: PageInfo | null;
@@ -182,7 +194,17 @@ export type View =
   | { readonly kind: 'error'; readonly code: string };
 
 export type Request =
-  | { readonly type: 'view'; readonly tabId: number }
+  /**
+   * `show`: the origin of the page the side panel's user asked for (*Show logins for <host>*), or of the page whose
+   * view the panel already got; without it the panel's view of a page reached only through host permissions is
+   * `ask`. The view is built only while the tab still shows exactly that origin (`ask` for another one).
+   */
+  | { readonly type: 'view'; readonly tabId: number; readonly show?: string }
+  /**
+   * The toolbar popup's *Open in side panel*: the page the popup shows (its tab and origin, as the popup's view
+   * found them under the grant of the popup's click) may be shown by the panel without asking first.
+   */
+  | { readonly type: 'panel-handoff' }
   | { readonly type: 'start' }
   | { readonly type: 'open-app' }
   | { readonly type: 'pair-begin' }
@@ -233,9 +255,9 @@ export interface Response {
   readonly outcome?: Outcome;
 }
 
-const TYPES = new Set(['view', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel', 'fill', 'fill-code',
-  'copy', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel',
-  'pick', 'open-health', 'fill-item']);
+const TYPES = new Set(['view', 'panel-handoff', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel',
+  'fill', 'fill-code', 'copy', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm',
+  'write-cancel', 'pick', 'open-health', 'fill-item']);
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 /** The longest username the app saves (UTF-16 code units). */
@@ -273,7 +295,12 @@ export function parseRequest(value: unknown): Request | null {
   }
   switch (m.type) {
     case 'view':
-      return Number.isSafeInteger(m.tabId) ? { type: 'view', tabId: m.tabId as number } : null;
+      if (!Number.isSafeInteger(m.tabId) || (m.show !== undefined && !(isString(m.show, 300)
+        && pageOf(m.show)?.origin === m.show))) {
+        return null;
+      }
+      return typeof m.show === 'string' ? { type: 'view', tabId: m.tabId as number, show: m.show }
+        : { type: 'view', tabId: m.tabId as number };
     case 'pair-confirm':
       return isString(m.code, 6) && /^\d{6}$/.test(m.code) ? { type: 'pair-confirm', code: m.code } : null;
     case 'fill':

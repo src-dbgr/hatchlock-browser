@@ -167,6 +167,12 @@ export function chooseFrame(top: InjectTarget, topOrigin: string, frames: readon
 export class Controller {
   private current: Current | null = null;
   private lastTabId: number | null = null;
+  /**
+   * The side panel: the origin the last view was approved for (the gate's or the user's), or null if the page could
+   * not be read then; undefined for the other UIs. A later view of the tab (also after Start or the pairing) is
+   * built only while the tab still shows exactly that origin, else it is `ask` (background/panel.ts).
+   */
+  private lastExpected: string | null | undefined = undefined;
   private proposal: Proposal | null = null;
 
   /**
@@ -184,11 +190,18 @@ export class Controller {
     })) {
   }
 
-  async handle(request: Request): Promise<Response> {
+  /**
+   * @param expected the side panel's approved origin for a `view` (background/panel.ts `route`): the view is built
+   *   only for exactly that origin, null: only for a page that cannot be read (nothing is probed then)
+   */
+  async handle(request: Request, expected?: string | null): Promise<Response> {
     switch (request.type) {
       case 'view':
         this.lastTabId = request.tabId;
-        return { view: await this.view(request.tabId) };
+        this.lastExpected = expected;
+        return { view: await this.view(request.tabId, expected) };
+      case 'panel-handoff':
+        return {}; // the background's routing records it (background/panel.ts); nothing for the controller
       case 'start':
         return this.withView(this.act(async () => {
           await this.bridge.start();
@@ -247,6 +260,19 @@ export class Controller {
     }
   }
 
+  /** The page of the last view (its tab and top-level origin), if it showed one: for the popup's panel hand-off. */
+  shown(): { readonly tabId: number; readonly origin: string } | null {
+    return this.current === null ? null : { tabId: this.current.tabId, origin: this.current.top.origin };
+  }
+
+  /** Forgets the last view (the side panel shows another page without asking for it): no click acts on it. */
+  forgetView(): void {
+    this.current = null;
+    this.lastTabId = null;
+    this.lastExpected = undefined;
+    this.proposal = null;
+  }
+
   private async act(action: () => Promise<'started' | 'opened' | null>): Promise<Outcome | null> {
     try {
       const what = await action();
@@ -259,7 +285,7 @@ export class Controller {
 
   private async withView(outcome: Promise<Outcome | null>): Promise<Response> {
     const done = await outcome;
-    const view = this.lastTabId === null ? undefined : await this.view(this.lastTabId);
+    const view = this.lastTabId === null ? undefined : await this.view(this.lastTabId, this.lastExpected);
     return { ...(done === null ? {} : { outcome: done }), ...(view === undefined ? {} : { view }) };
   }
 
@@ -270,7 +296,7 @@ export class Controller {
    * restarted): the lookup then fails with the app's clear answer and the session is closed. Then the view is built
    * once more, so the popup shows what changed (revoked, locked …) instead of the failed lookup.
    */
-  async view(tabId: number, retried = false): Promise<View> {
+  async view(tabId: number, expected?: string | null, retried = false): Promise<View> {
     this.current = null;
     this.proposal = null;
     let status;
@@ -310,7 +336,10 @@ export class Controller {
       + connections.filter((c) => c.failure === 'LOCKED').length;
     const noAccess = connections.filter((c) => c.failure === 'NO_ACCESS').length;
 
-    const probed = await this.probe(tabId);
+    const probed = await this.probe(tabId, expected);
+    if ('ask' in probed) {
+      return { kind: 'ask', page: probed.ask }; // another page than the one approved: nothing probed, nothing asked
+    }
     if (probed.problem !== null) {
       return { kind: 'ready', page: probed.page, pageProblem: probed.problem, vaults: [], locked, noAccess,
         lookupProblem: null };
@@ -337,7 +366,7 @@ export class Controller {
       formParts = added.parts;
     }
     if (!retried && open.some(({ session }) => !session.alive)) {
-      return this.view(tabId, true);
+      return this.view(tabId, expected, true);
     }
     const candidates = new Map<string, CandidateView>();
     const items = new Map<string, ItemView>();
@@ -485,18 +514,28 @@ export class Controller {
    * The page: the tab's URL from the tabs API, checked against the origin the document itself reports through the
    * probe (`self.origin`, "null" for a sandboxed document). Never a URL from page content.
    */
-  private async probe(tabId: number): Promise<
+  private async probe(tabId: number, expected?: string | null): Promise<
     | { readonly page: PageInfo; readonly target: InjectTarget; readonly problem: null }
-    | { readonly page: PageInfo | null; readonly problem: PageProblem }> {
+    | { readonly page: PageInfo | null; readonly problem: PageProblem }
+    | { readonly ask: PageInfo }> {
     let tab: TabInfo;
     try {
       tab = await this.tabs.get(tabId);
     } catch {
       return { page: null, problem: 'unsupported' };
     }
+    if (tab.active && tab.url === undefined) {
+      // the browser withholds the URL: no activeTab grant for this tab and no host permission (the side panel on a
+      // tab the user has not invoked Hatchlock on). Nothing is probed; the user has to invoke it on this page.
+      return { page: null, problem: 'no-grant' };
+    }
     const page = tab.active ? pageOf(tab.url) : null;
     if (page === null) {
       return { page: null, problem: 'unsupported' };
+    }
+    if (expected !== undefined && page.origin !== expected) {
+      // the side panel's tab shows another origin than the one its view was approved for (it changed meanwhile)
+      return { ask: page };
     }
     let probe;
     try {
