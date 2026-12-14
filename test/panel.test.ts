@@ -157,7 +157,7 @@ describe('the side panel\'s UI (the popup in panel mode)', () => {
   });
 
   it('asks first where the background says so: only the click asks for the page, and keeps asking for it', async () => {
-    answer = async (request) => ({ view: request.type === 'view' && request.show === true
+    answer = async (request) => ({ view: request.type === 'view' && request.show === 'https://example.com'
       ? ready('example.com', [candidate('r1', 'Example')]) : { kind: 'ask', page: page('example.com') } });
     const panel = make();
     await panel.start();
@@ -167,8 +167,8 @@ describe('the side panel\'s UI (the popup in panel mode)', () => {
     await screen.findByText('Example');
     // a reload of the same page (after a lock, Check again …) does not ask again
     await panel.reload();
-    expect(requests).toEqual([{ type: 'view', tabId: 3 }, { type: 'view', tabId: 3, show: true },
-      { type: 'view', tabId: 3, show: true }]);
+    expect(requests).toEqual([{ type: 'view', tabId: 3 }, { type: 'view', tabId: 3, show: 'https://example.com' },
+      { type: 'view', tabId: 3, show: 'https://example.com' }]);
     // another tab or page: back to the button
     await panel.show(9);
     expect(requests.at(-1)).toEqual({ type: 'view', tabId: 9 });
@@ -183,7 +183,21 @@ describe('the side panel\'s UI (the popup in panel mode)', () => {
     const panel = make();
     await panel.start();
     await panel.reload();
-    expect(requests).toEqual([{ type: 'view', tabId: 3 }, { type: 'view', tabId: 3, show: true }]);
+    expect(requests).toEqual([{ type: 'view', tabId: 3 }, { type: 'view', tabId: 3, show: 'https://example.com' }]);
+  });
+
+  it('a show for a page that changed meanwhile gets ask for the new page: the button again, for that host', async () => {
+    answer = async () => ({ view: { kind: 'ask', page: page('example.com') } });
+    const panel = make();
+    await panel.start();
+    // the tab went to other.example between the button and the click: the background answers ask for it
+    answer = async () => ({ view: { kind: 'ask', page: page('other.example') } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show logins for example.com' }));
+    await screen.findByRole('button', { name: 'Show logins for other.example' });
+    expect(requests.at(-1)).toEqual({ type: 'view', tabId: 3, show: 'https://example.com' });
+    // the approval of example.com is not carried over
+    await panel.reload();
+    expect(requests.at(-1)).toEqual({ type: 'view', tabId: 3 });
   });
 
   it('the toolbar popup never sends show', async () => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Controller, type InjectTarget, type Injector, type TabInfo } from '../src/background/controller';
+import { PanelGate, route } from '../src/background/panel';
 import { Bridge } from '../src/bridge/bridge';
 import { importPairingKey } from '../src/bridge/crypto';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
@@ -226,6 +227,61 @@ describe('view', () => {
     const right = await controller.handle({ type: 'pair-confirm', code: '482913' });
     expect(right.view?.kind).toBe('ready');
   });
+});
+
+describe('the side panel\'s approved origin', () => {
+  const EVIL = { kind: 'ask', page: { origin: 'https://evil.example', scheme: 'https', host: 'evil.example', port: 443 } };
+
+  it('builds the view only for exactly the approved origin: another one is ask, before any probe or lookup', async () => {
+    withLogins();
+    await pair();
+    const probe = vi.spyOn(injector, 'probe');
+    tab = { active: true, url: 'https://evil.example/login' };
+    expect((await controller.handle({ type: 'view', tabId: TAB, show: 'https://example.com' }, 'https://example.com'))
+      .view).toEqual(EVIL);
+    // approved while the page could not be read: a page readable now is not shown either
+    expect((await controller.handle({ type: 'view', tabId: TAB }, null)).view).toEqual(EVIL);
+    expect(probe).not.toHaveBeenCalled();
+    expect(app.requests).toEqual([]);
+    expect(controller.shown()).toBeNull();
+    // the approved origin itself is shown
+    tab = { active: true, url: 'https://example.com/login' };
+    expect((await controller.handle({ type: 'view', tabId: TAB }, 'https://example.com')).view)
+      .toMatchObject({ kind: 'ready', page: { origin: 'https://example.com' } });
+  });
+
+  it('a pairing finished after the tab went to another origin re-views it as ask, not with its logins', async () => {
+    withLogins();
+    const probe = vi.spyOn(injector, 'probe');
+    expect((await controller.handle({ type: 'view', tabId: TAB }, 'https://example.com')).view)
+      .toEqual({ kind: 'unpaired' });
+    tab = { active: true, url: 'https://evil.example/' };
+    expect((await controller.handle({ type: 'pair-begin' })).view).toMatchObject({ kind: 'pairing' });
+    const confirmed = await controller.handle({ type: 'pair-confirm', code: '482913' });
+    expect(confirmed.view).toEqual(EVIL);
+    expect(probe).not.toHaveBeenCalled();
+    expect(app.requests.filter((r) => r.type === 'candidates')).toEqual([]);
+    // the toolbar popup (no approved origin) keeps its behaviour: its click granted the page it shows
+    expect((await controller.handle({ type: 'view', tabId: TAB })).view).toMatchObject({ kind: 'ready' });
+  });
+
+  it('the gate and the controller see different origins (the tab navigated in between): ask, nothing probed',
+    async () => {
+      withLogins();
+      await pair();
+      const probe = vi.spyOn(injector, 'probe');
+      // the gate reads example.com (no host permissions: built at once) …
+      const gate = new PanelGate({ tabs: { get: async () => ({ active: true, url: 'https://example.com/login' }) },
+        hostAccess: async () => false, now: () => 0 });
+      // … but the controller then reads evil.example
+      tab = { active: true, url: 'https://evil.example/login' };
+      expect((await route({ type: 'view', tabId: TAB }, 'panel:x', controller, gate)).view).toEqual(EVIL);
+      // the same through the popup's hand-off
+      gate.offer({ tabId: TAB, origin: 'https://example.com' });
+      expect((await route({ type: 'view', tabId: TAB }, 'panel:x', controller, gate)).view).toEqual(EVIL);
+      expect(probe).not.toHaveBeenCalled();
+      expect(app.requests.filter((r) => r.type === 'candidates')).toEqual([]);
+    });
 });
 
 describe('fill', () => {

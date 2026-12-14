@@ -335,6 +335,10 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
     and origin the popup showed under its own click's grant; the panel's first view of exactly that tab and origin,
     within 30 seconds, is built at once, once. Without host permissions a readable page can only come from your action
     on it (`activeTab`), and its view is built at once.
+  * Every such decision is bound to an origin: the one the background let through, or the one the click approved
+    (`show` carries it). The view, and the views after *Start Hatchlock* or the pairing, is built only while the tab
+    still shows exactly that origin; for another one (the tab navigated in between) the answer is `ask` for the new
+    page, before anything is probed or sent to the app.
   * The panel's requests reach the background as `{ panel, window, request }`, accepted only from the extension's own
     `panel.html`, not in a tab; `panel` is a random 128-bit name the panel chose when it loaded, so each window's
     panel has its own view and candidates. The background keeps those of the 8 most recently used panels and drops

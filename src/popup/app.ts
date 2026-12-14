@@ -252,10 +252,12 @@ export class Popup {
    */
   private generation = 0;
   /**
-   * The side panel: the page it shows was let through (its view was built, not `ask`), so asking again for it (a
-   * reload, *Check again*) does not ask the user again. Reset for every other tab or page.
+   * The side panel: the origin of the page it shows that the user asked for or that the background let through (its
+   * view was built, not `ask`), so asking again for it (a reload, *Check again*) does not ask the user again; the
+   * background builds that view only while the tab still shows exactly this origin. Reset for every other tab or
+   * page.
    */
-  private passed = false;
+  private passed: string | null = null;
   private notice: Notice | null = null;
   /** The notice was set by the last request and has not been announced yet. */
   private noticeFresh = false;
@@ -321,17 +323,17 @@ export class Popup {
   }
 
   async reload(): Promise<void> {
-    await this.requestView(false);
+    await this.requestView(null);
   }
 
-  /** Asks for the view; `asked`: the side panel's user clicked *Show logins for <host>*. */
-  private async requestView(asked: boolean): Promise<void> {
-    if (asked) {
-      this.passed = true;
+  /** Asks for the view; `asked`: the origin of the page whose *Show logins for <host>* the user clicked. */
+  private async requestView(asked: string | null): Promise<void> {
+    if (asked !== null) {
+      this.passed = asked;
     }
     const generation = this.generation;
-    const response = await this.call(this.passed && this.options.panel === true ? { type: 'view', tabId: this.tabId,
-      show: true } : { type: 'view', tabId: this.tabId });
+    const response = await this.call(this.passed !== null && this.options.panel === true ? { type: 'view',
+      tabId: this.tabId, show: this.passed } : { type: 'view', tabId: this.tabId });
     if (generation !== this.generation) {
       return; // a view of a tab (or page) the panel no longer shows
     }
@@ -339,7 +341,9 @@ export class Popup {
       this.view = response.view;
       // a page the background let through (read under a user action's grant, or the popup's hand-off)
       if (response.view.kind === 'ready' && response.view.page !== null) {
-        this.passed = true;
+        this.passed = response.view.page.origin;
+      } else if (response.view.kind === 'ask') {
+        this.passed = null; // another page than the one approved: the user asks again
       }
     }
     this.render();
@@ -355,7 +359,7 @@ export class Popup {
   async show(tabId: number | null): Promise<void> {
     this.generation++;
     this.view = null;
-    this.passed = false;
+    this.passed = null;
     this.setNotice(null);
     this.confirming = null;
     this.confirmingDisconnect = false;
@@ -833,7 +837,7 @@ export class Popup {
         // nothing of the page was read and nothing went to the app: only this click does that
         const host = displayHost(view.page.host);
         this.message(root, t('panel_ask', { host }));
-        root.append(button(t('panel_showLogins', { host }), () => void this.requestView(true), 'primary', 'show-logins'));
+        root.append(button(t('panel_showLogins', { host }), () => void this.requestView(view.page.origin), 'primary', 'show-logins'));
         break;
       }
       case 'error':

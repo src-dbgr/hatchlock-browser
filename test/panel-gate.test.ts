@@ -47,8 +47,9 @@ describe('the side panel\'s gate', () => {
   it('the user\'s click (show) builds the view', async () => {
     hosts = true;
     const c = controller();
-    await route({ type: 'view', tabId: 7, show: true }, 'panel:x', c, gate);
-    expect(c.handle).toHaveBeenCalledWith({ type: 'view', tabId: 7, show: true });
+    await route({ type: 'view', tabId: 7, show: 'https://example.com' }, 'panel:x', c, gate);
+    expect(c.handle).toHaveBeenCalledWith({ type: 'view', tabId: 7, show: 'https://example.com' },
+      'https://example.com');
     expect(hostAsks).toEqual([]);
   });
 
@@ -74,7 +75,7 @@ describe('the side panel\'s gate', () => {
     gate = new PanelGate({ tabs: { get: async () => tab }, hostAccess: async () => {
       throw new Error('no');
     }, now: () => now });
-    expect(await gate.ask(7)).toEqual({ kind: 'ask', page: PAGE });
+    expect(await gate.decide(7)).toEqual({ ask: { kind: 'ask', page: PAGE } });
   });
 
   it('the popup\'s hand-off: its page once, same tab and origin, within the time', async () => {
@@ -85,27 +86,27 @@ describe('the side panel\'s gate', () => {
     await route({ type: 'view', tabId: 7 }, 'panel:x', c, gate);
     expect(c.handle).toHaveBeenCalledTimes(1);
     // used once: the next load of the page asks again
-    expect(await gate.ask(7)).toEqual({ kind: 'ask', page: PAGE });
+    expect(await gate.decide(7)).toEqual({ ask: { kind: 'ask', page: PAGE } });
 
     await route({ type: 'panel-handoff' }, 'popup', popup, gate);
-    expect(await gate.ask(8)).toEqual({ kind: 'ask', page: PAGE }); // another tab
+    expect(await gate.decide(8)).toEqual({ ask: { kind: 'ask', page: PAGE } }); // another tab
     await route({ type: 'panel-handoff' }, 'popup', popup, gate);
     tab = { active: true, url: 'https://other.example/' };
-    expect(await gate.ask(7)).toMatchObject({ kind: 'ask' }); // another origin
+    expect(await gate.decide(7)).toHaveProperty('ask'); // another origin
     tab = { active: true, url: 'https://example.com/' };
     await route({ type: 'panel-handoff' }, 'popup', popup, gate);
     now += HANDOFF_MS + 1;
-    expect(await gate.ask(7)).toEqual({ kind: 'ask', page: PAGE }); // too late
+    expect(await gate.decide(7)).toEqual({ ask: { kind: 'ask', page: PAGE } }); // too late
   });
 
   it('a hand-off only from the toolbar popup, and only of a page it showed', async () => {
     hosts = true;
     for (const ui of ['panel:x', 'window:1', 'options']) {
       await route({ type: 'panel-handoff' }, ui, controller({ tabId: 7, origin: 'https://example.com' }), gate);
-      expect(await gate.ask(7)).toMatchObject({ kind: 'ask' });
+      expect(await gate.decide(7)).toHaveProperty('ask');
     }
     await route({ type: 'panel-handoff' }, 'popup', controller(null), gate);
-    expect(await gate.ask(7)).toMatchObject({ kind: 'ask' });
+    expect(await gate.decide(7)).toHaveProperty('ask');
   });
 
   it('the popup and the inline menu\'s windows never go through the gate', async () => {

@@ -9,6 +9,10 @@
  * panel first shows the button, and only its click (a request with `show`) probes the page and asks the app. The
  * exception is the page the toolbar popup showed when the user chose *Open in side panel* there (a hand-off: the
  * same tab and origin, used once, within 30 seconds).
+ *
+ * Every approval is bound to an origin: the one the gate saw, or the one `show` names. The controller builds the
+ * view (and later ones after Start or the pairing) only while the tab still shows exactly that origin; for any other
+ * it answers `ask` before probing, so a tab that navigated between the decision and the probe gets nothing.
  */
 
 import type { PageInfo, Request, Response, View } from '../shared/messages';
@@ -28,7 +32,7 @@ export interface PanelGateApis {
 
 /** The part of a Controller the routing uses. */
 export interface PanelController {
-  handle(request: Request): Promise<Response>;
+  handle(request: Request, expected?: string | null): Promise<Response>;
   shown(): { readonly tabId: number; readonly origin: string } | null;
   forgetView(): void;
 }
@@ -45,25 +49,26 @@ export class PanelGate {
   }
 
   /**
-   * The `ask` view for a panel's view of this tab, or null to build the view (also when the page cannot be read at
-   * all: the controller then answers `no-grant` or `unsupported` without probing it).
+   * For a panel's view of this tab: the `ask` view, or the origin the view may be built for (null when the page
+   * cannot be read at all: the controller then answers `no-grant` or `unsupported` without probing it, and asks for
+   * a page that has become readable meanwhile).
    */
-  async ask(tabId: number): Promise<View | null> {
+  async decide(tabId: number): Promise<{ readonly ask: View } | { readonly origin: string | null }> {
     let page: PageInfo | null;
     try {
       const tab = await this.apis.tabs.get(tabId);
       page = tab.active ? pageOf(tab.url) : null;
     } catch {
-      return null;
+      return { origin: null };
     }
     if (page === null) {
-      return null;
+      return { origin: null };
     }
     const handoff = this.handoff;
     if (handoff !== null && handoff.tabId === tabId && handoff.origin === page.origin
       && this.apis.now() <= handoff.until) {
       this.handoff = null;
-      return null;
+      return { origin: page.origin };
     }
     let hosts: boolean;
     try {
@@ -71,14 +76,15 @@ export class PanelGate {
     } catch {
       hosts = true; // unknown: ask first
     }
-    return hosts ? { kind: 'ask', page } : null;
+    return hosts ? { ask: { kind: 'ask', page } } : { origin: page.origin };
   }
 }
 
 /**
  * One request of a UI to its controller, with the panel's steps: the hand-off only from the toolbar popup; a
  * panel's view without `show` goes through the gate first (and an `ask` makes the panel's controller forget its
- * last view, so no click acts on a page the panel no longer shows).
+ * last view, so no click acts on a page the panel no longer shows); every panel view is bound to its approved
+ * origin.
  */
 export async function route(request: Request, ui: string, controller: PanelController, gate: PanelGate):
   Promise<Response> {
@@ -88,12 +94,16 @@ export async function route(request: Request, ui: string, controller: PanelContr
     }
     return {};
   }
-  if (ui.startsWith(PANEL_UI) && request.type === 'view' && request.show !== true) {
-    const asked = await gate.ask(request.tabId);
-    if (asked !== null) {
-      controller.forgetView();
-      return { view: asked };
+  if (ui.startsWith(PANEL_UI) && request.type === 'view') {
+    if (request.show !== undefined) {
+      return controller.handle(request, request.show);
     }
+    const decided = await gate.decide(request.tabId);
+    if ('ask' in decided) {
+      controller.forgetView();
+      return { view: decided.ask };
+    }
+    return controller.handle(request, decided.origin);
   }
   return controller.handle(request);
 }

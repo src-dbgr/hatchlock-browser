@@ -55,9 +55,12 @@ describe('hosts for display', () => {
 describe('popup requests', () => {
   it('accepts only the known shapes', () => {
     expect(parseRequest({ type: 'view', tabId: 3 })).toEqual({ type: 'view', tabId: 3 });
-    expect(parseRequest({ type: 'view', tabId: 3, show: true })).toEqual({ type: 'view', tabId: 3, show: true });
-    expect(parseRequest({ type: 'view', tabId: 3, show: false })).toBeNull();
-    expect(parseRequest({ type: 'view', tabId: 3, show: 'yes' })).toBeNull();
+    expect(parseRequest({ type: 'view', tabId: 3, show: 'https://example.com' }))
+      .toEqual({ type: 'view', tabId: 3, show: 'https://example.com' });
+    for (const show of [true, false, 'yes', 'https://example.com/', 'https://Example.com', 'chrome://settings',
+      'https://example.com:443', 'x'.repeat(301)]) {
+      expect(parseRequest({ type: 'view', tabId: 3, show }), String(show)).toBeNull();
+    }
     expect(parseRequest({ type: 'panel-handoff', tabId: 3 })).toEqual({ type: 'panel-handoff' });
     expect(parseRequest({ type: 'pair-confirm', code: '123456' })).toEqual({ type: 'pair-confirm', code: '123456' });
     expect(parseRequest({ type: 'pair-confirm', code: '12345a' })).toBeNull();

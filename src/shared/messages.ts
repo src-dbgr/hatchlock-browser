@@ -5,6 +5,8 @@
  * the background is the only part of the extension that sees a secret (concept 7.1).
  */
 
+import { pageOf } from './origin';
+
 export interface PageInfo {
   /** As `URL.origin` serialises it, e.g. `https://example.com`. */
   readonly origin: string;
@@ -193,10 +195,11 @@ export type View =
 
 export type Request =
   /**
-   * `show`: the side panel's user asked for this page (*Show logins for <host>*), or already did for the page the
-   * panel shows; without it the panel's view of a page reached only through host permissions is `ask`.
+   * `show`: the origin of the page the side panel's user asked for (*Show logins for <host>*), or of the page whose
+   * view the panel already got; without it the panel's view of a page reached only through host permissions is
+   * `ask`. The view is built only while the tab still shows exactly that origin (`ask` for another one).
    */
-  | { readonly type: 'view'; readonly tabId: number; readonly show?: true }
+  | { readonly type: 'view'; readonly tabId: number; readonly show?: string }
   /**
    * The toolbar popup's *Open in side panel*: the page the popup shows (its tab and origin, as the popup's view
    * found them under the grant of the popup's click) may be shown by the panel without asking first.
@@ -292,10 +295,11 @@ export function parseRequest(value: unknown): Request | null {
   }
   switch (m.type) {
     case 'view':
-      if (!Number.isSafeInteger(m.tabId) || (m.show !== undefined && m.show !== true)) {
+      if (!Number.isSafeInteger(m.tabId) || (m.show !== undefined && !(isString(m.show, 300)
+        && pageOf(m.show)?.origin === m.show))) {
         return null;
       }
-      return m.show === true ? { type: 'view', tabId: m.tabId as number, show: true }
+      return typeof m.show === 'string' ? { type: 'view', tabId: m.tabId as number, show: m.show }
         : { type: 'view', tabId: m.tabId as number };
     case 'pair-confirm':
       return isString(m.code, 6) && /^\d{6}$/.test(m.code) ? { type: 'pair-confirm', code: m.code } : null;
