@@ -86,13 +86,22 @@ section "Browser bridge" (the protocol).
     that look disguised (smaller than 16×16 pixels, much lower than the form's other fields, or with invisible
     text) are not filled, and the fill writes only into exactly the fields it checked. Never a card's PIN or an
     identity's document number. Cards only on `https` pages; neither kind on a page that imitates a saved site,
-    nor inside frames.
+    nor inside frames (not offered while a frame's login is).
     * **Every card** needs your click in the Hatchlock app, which names the card and the page (a protected card
       asks for your master passphrase there instead; the app turns that on for new and imported cards).
     * **Identities** need *May fill identities* for this browser, granted in the app (off by default; the app asks
       at the first fill). An identity's address, phone and birth date, and every identity on an `http` page
       (which the popup marks as not secure), need a second click in the popup that names them.
     * Each fill counts as one secret of the app's budgets and shows in the app as it happens.
+  * **Logins inside frames** (an embedded sign-in, such as an identity provider's login inside a shop): when
+    the top page has no focused field and exactly one frame has the focused field (or, if the top page has no
+    password field either, exactly one frame has one), the popup offers the logins of **that frame's own origin**, never the
+    top page's, and names both ("The login form is in a frame of `login.idp.example`, inside the page
+    `shop.example`"). Fill, the code, copies, Save and Generate then act on that frame's document only. Sandboxed
+    frames, opaque origins and frames without an address of their own (`about:srcdoc`, `about:blank`, `data:`,
+    `blob:`) are never filled; the popup says so. A frame of another site can only be reached where the browser
+    lets the extension read that site (with the inline menu's optional site access; `activeTab` alone grants the
+    top page's origin).
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
 * **Menu inside the page** (off by default; turn it on in the settings): a small Hatchlock button
@@ -188,8 +197,8 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   turn it off. Only while the menu is on **and** the permission is granted does the background register the
   menu's content script (`scripting.registerContentScripts`: top frame only, `document_idle`); it unregisters
   it when either ends (`storage.onChanged`, `permissions.onRemoved`).
-* **Filling:** only on your click in the popup, only into the top document. A probe reports the
-  document's `self.origin` (so a sandboxed document, origin `"null"`, gets nothing), which must
+* **Filling:** only on your click in the popup, into the top document or one frame. A probe reports the
+  top document's `self.origin` (so a sandboxed document, origin `"null"`, gets nothing), which must
   equal the origin of the tab's URL from the tabs API. The fill goes into exactly the probed
   document (Chrome: its `documentId`, and a page without one is not filled; Firefox: the tab's top
   frame) and checks `self.origin` again. All checks run before any write; the `input`/`change`
@@ -197,6 +206,19 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   submitted. The scripts use only accessors and methods taken from the prototypes (DOM
   clobbering). The form is checked before any secret is requested, so a page without a usable
   form costs nothing of the app's budget.
+* **Frames** (concept 6.6): a second probe (`allFrames`, only the frames the browser lets the extension
+  reach) describes each document; the frame and its document id or frame id come from the browser's
+  injection results, never from the page, and there is no message channel a frame could use to name itself.
+  A frame is offered only while the top page passes the probe above, only if its `self.origin` is an http or
+  https origin, its address has exactly that origin and it sits in no `<iframe sandbox>` it can see; its
+  logins are looked up for that origin. At the click, the tab must still show the top page's origin, the fill
+  goes into exactly the probed frame document (Chrome: its `documentId`, so a frame that navigated is gone;
+  Firefox: the frame id, and the script checks `self.origin`), and the script checks again that it runs in a
+  frame, its own address and no sandbox before any write. A frame of a malicious page can make itself the one
+  offered (a focused field), but it only ever gets the logins of its own origin, named in the popup. The field
+  checks run inside the frame: Chromium's IntersectionObserver v2 also sees what the embedding page paints over
+  the frame; on Firefox an embedding page of another origin could hide or cover the frame unseen (the values
+  still go only into the frame's own document, and nothing is submitted).
 * **Field checks:** every target must be an enabled, writable input, connected, fully inside the
   viewport, at least 8x8 pixels and `visibility: visible`. The field and every ancestor in the
   **flat tree** (through slots and shadow hosts, closed shadow roots included through the

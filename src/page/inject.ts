@@ -1,6 +1,6 @@
 /**
- * The two functions the background injects with `scripting.executeScript` into the top document of the active tab
- * (concept 7.1 to 7.3). They run in the extension's isolated world, so the page cannot change the prototypes they
+ * The functions the background injects with `scripting.executeScript` into the active tab (concept 7.1 to 7.3, 6.6):
+ * the probes, and the fill into the top document or into the one frame the view chose. They run in the extension's isolated world, so the page cannot change the prototypes they
  * see; they still never use a named property of a form or of the document (DOM clobbering), only accessors and
  * methods taken from the prototypes and called with `.call`.
  *
@@ -11,6 +11,63 @@
 /** The probe: the origin of the document as the browser enforces it (`"null"` for an opaque origin). */
 export function probeOrigin(): string {
   return self.origin;
+}
+
+/** What the probe of every frame (`probeFrame`) reports about one document. */
+export interface FrameProbe {
+  /** `self.origin`: the origin the browser enforces for the document (`"null"` for an opaque one). */
+  readonly origin: string;
+  /** The document is the tab's top-level document. */
+  readonly top: boolean;
+  /**
+   * The document may be filled as a frame: its address is http or https with exactly the origin the browser
+   * enforces (never about:blank, about:srcdoc, data: or blob:, whose content another document wrote), and it does
+   * not sit in an `<iframe sandbox>` that it can see. An opaque origin (`"null"`) is never its own.
+   */
+  readonly own: boolean;
+  /** The document's focused element is a text, email, tel or password field. */
+  readonly focused: boolean;
+  /** The document has a password field (a hint for choosing the frame; the fill's own checks decide). */
+  readonly login: boolean;
+}
+
+/**
+ * The probe of every frame the extension may reach (concept 6.6). It only describes the document; which frame is
+ * filled, and for which origin, the background decides, and the fill checks everything again in the document.
+ */
+export function probeFrame(): FrameProbe {
+  const D = Document.prototype;
+  const getterOf = (target: object, name: string): ((this: unknown) => unknown) | undefined => {
+    for (let o: object | null = target; o !== null; o = Object.getPrototypeOf(o) as object | null) {
+      const d = Object.getOwnPropertyDescriptor(o, name);
+      if (d !== undefined) {
+        return d.get;
+      }
+    }
+    return undefined;
+  };
+  const origin = self.origin;
+  const top = globalThis.top === globalThis.self;
+  let own: boolean;
+  try {
+    const url = new URL(String(getterOf(D, 'URL')?.call(document)));
+    const owner = (globalThis as { frameElement?: Element | null }).frameElement ?? null;
+    own = origin !== 'null' && (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === origin
+      && (owner === null || !Element.prototype.hasAttribute.call(owner, 'sandbox'));
+  } catch {
+    own = false;
+  }
+  const typeOf = getterOf(HTMLInputElement.prototype, 'type');
+  const typeOfInput = (el: HTMLInputElement): string => {
+    const value = typeOf?.call(el);
+    return typeof value === 'string' ? value.toLowerCase() : '';
+  };
+  const active = getterOf(D, 'activeElement')?.call(document);
+  const focused = active instanceof HTMLInputElement && ['text', 'email', 'tel', 'password']
+    .includes(typeOfInput(active));
+  const inputs = Array.from(D.querySelectorAll.call(document, 'input') as NodeListOf<HTMLInputElement>);
+  const login = inputs.some((el) => typeOfInput(el) === 'password');
+  return { origin, top, own, focused, login };
 }
 
 /**
@@ -43,7 +100,7 @@ export type FillResult =
       readonly identityParts: readonly string[] };
   }
   | {
-    readonly ok: false; readonly reason: 'PAGE_CHANGED' | 'NOT_TOP' | 'NO_FORM' | 'NO_CODE_FIELD' | 'FORM_HIDDEN'
+    readonly ok: false; readonly reason: 'PAGE_CHANGED' | 'NOT_TOP' | 'FRAME_REFUSED' | 'NO_FORM' | 'NO_CODE_FIELD' | 'FORM_HIDDEN'
       | 'NO_NEW_PASSWORD_FIELD' | 'PASSWORD_MISMATCH' | 'EMPTY_PASSWORD' | 'NO_FORM_FIELDS' | 'NOT_SECURE';
   };
 
@@ -60,10 +117,12 @@ export type FillResult =
  * @param second the password (login; empty for code)
  * @param values `card`, `identity`: the value of each part the app gave (only parts the check asked for)
  * @param expected `card`, `identity` with `write`: the targets of the check pass; any other set writes nothing
+ * @param frame the background chose a frame (concept 6.6): the document must be one, and its own (an http or https
+ *   address of exactly its origin, no `<iframe sandbox>` it can see); false: it must be the top document
  */
 export async function fillPage(expectedOrigin: string, mode: FillMode, write: boolean, first: string,
   second: string, values: Readonly<Record<string, string>> = {},
-  expected: readonly string[] = []): Promise<FillResult> {
+  expected: readonly string[] = [], frame = false): Promise<FillResult> {
   // -------- accessors and methods from the prototypes, never from the page's objects
   const proto = (target: object, name: string): PropertyDescriptor => {
     let o: object | null = target;
@@ -124,6 +183,8 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   const optionDisabledOf = getter(OP, 'disabled');
   const maxLengthOf = getter(I, 'maxLength');
   const elementQsa = E.querySelectorAll;
+  const hasAttribute = E.hasAttribute;
+  const urlOf = getter(D, 'URL');
   const computed = globalThis.getComputedStyle;
   const doc = document;
   // a closed shadow root is reached through the browser's extension API: Chrome `chrome.dom`, Firefox
@@ -143,12 +204,33 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
     }
   };
 
-  // -------- the document must still be the one the probe saw, and the top one
+  /**
+   * A frame is filled only as a document of its own (concept 6.6): an http or https address with exactly the origin
+   * the browser enforces (not about:blank, about:srcdoc, data: or blob:, whose content another document wrote), and
+   * not in an `<iframe sandbox>` whose element it can see. An opaque origin never gets here (`"null"` above).
+   */
+  const frameRefused = (): boolean => {
+    try {
+      const url = new URL(String(urlOf.call(doc)));
+      if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== self.origin) {
+        return true;
+      }
+      const owner = (globalThis as { frameElement?: Element | null }).frameElement ?? null;
+      return owner !== null && hasAttribute.call(owner, 'sandbox');
+    } catch {
+      return true;
+    }
+  };
+
+  // -------- the document must still be the one the probe saw: the top one, or the frame the background chose
   if (self.origin === 'null' || self.origin !== expectedOrigin) {
     return { ok: false, reason: 'PAGE_CHANGED' };
   }
-  if (globalThis.top !== globalThis.self) {
+  if ((globalThis.top === globalThis.self) === frame) {
     return { ok: false, reason: 'NOT_TOP' };
+  }
+  if (frame && frameRefused()) {
+    return { ok: false, reason: 'FRAME_REFUSED' };
   }
   if (setValue === undefined || getValue === undefined || typeof elementsFromPoint !== 'function') {
     return { ok: false, reason: 'FORM_HIDDEN' }; // fail closed where a check cannot run
@@ -798,6 +880,9 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   // -------- every check of every target, again, in the same task as the writes: all before any write
   if (self.origin !== expectedOrigin) {
     return { ok: false, reason: 'PAGE_CHANGED' };
+  }
+  if (frame && frameRefused()) {
+    return { ok: false, reason: 'FRAME_REFUSED' };
   }
   for (const el of targets) {
     if (!usable(el)) {

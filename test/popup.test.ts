@@ -731,3 +731,36 @@ describe('cards and identities (concept 5.7)', () => {
     expect(screen.queryByRole('heading', { name: 'Identities' })).toBeNull();
   });
 });
+
+describe('logins inside a frame (concept 6.6)', () => {
+  const idp = { origin: 'https://login.idp.example', scheme: 'https' as const, host: 'login.idp.example', port: 443 };
+  const shop = { origin: 'https://shop.example:8443', scheme: 'https' as const, host: 'shop.example', port: 8443 };
+
+  it('names the frame\'s host and the top page\'s when they differ, and fills with one click', async () => {
+    await open(readyView([candidate({ matchedHost: 'login.idp.example' })], { page: idp, frame: { top: shop } }));
+    expect(document.querySelector('.host')?.textContent).toBe('login.idp.example');
+    expect(screen.getByText('The login form is in a frame of login.idp.example, inside the page shop.example:8443. '
+      + 'Its logins are offered.')).toBeTruthy();
+    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
+    await waitFor(() => {
+      expect(requests.at(-1)).toEqual({ type: 'fill', instance: A, ref: 'ref-1', confirmed: false });
+    });
+  });
+
+  it('names no second host for a frame of the top page\'s origin, nor without a frame', async () => {
+    await open(readyView([candidate()], { frame: { top: page } }));
+    expect(document.querySelector('.frame')).toBeNull();
+    await open(readyView([candidate()]));
+    expect(document.querySelector('.frame')).toBeNull();
+  });
+
+  it('says when the page\'s login form is in a frame that is never filled', async () => {
+    await open(readyView([], { frameRefused: true }));
+    expect(screen.getByText(/in a sandboxed frame or in a frame without an address of its own/)).toBeTruthy();
+  });
+
+  it('explains a refused frame at the fill', () => {
+    expect(messageOf('FRAME_REFUSED')).toBe('This frame is sandboxed or has no address of its own. Nothing was filled.');
+  });
+});

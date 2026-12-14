@@ -172,6 +172,13 @@ export type View =
     readonly codeOffer?: CodeOffer;
     /** The parts the page's payment and address forms would receive (autocomplete tokens), named before *Fill*. */
     readonly formParts?: { readonly card: readonly string[]; readonly identity: readonly string[] };
+    /**
+     * The logins are those of a frame of the tab (concept 6.6): `page` is the frame's own origin, `top` the tab's
+     * page; the popup names both when they differ.
+     */
+    readonly frame?: { readonly top: PageInfo };
+    /** The page's login form is in a frame that is never filled (sandboxed, opaque, no address of its own). */
+    readonly frameRefused?: true;
   }
   | { readonly kind: 'error'; readonly code: string };
 

@@ -69,6 +69,9 @@
   "err_pageChanged": {
     "message": "The page changed. Open Hatchlock again."
   },
+  "err_frameRefused": {
+    "message": "This frame is sandboxed or has no address of its own. Nothing was filled."
+  },
   "err_notFound": {
     "message": "This login changed in Hatchlock. Open Hatchlock again."
   },
@@ -264,6 +267,20 @@
   },
   "ready_http": {
     "message": "This page is not encrypted (http). Only logins saved for http are offered."
+  },
+  "ready_inFrame": {
+    "message": "The login form is in a frame of $FRAME$, inside the page $TOP$. Its logins are offered.",
+    "placeholders": {
+      "frame": {
+        "content": "$1"
+      },
+      "top": {
+        "content": "$2"
+      }
+    }
+  },
+  "ready_frameRefused": {
+    "message": "The login form on this page is in a sandboxed frame or in a frame without an address of its own. Hatchlock does not fill it."
   },
   "ready_lookupMoreInApp": {
     "message": "Hatchlock asks you to allow more lookups in the app."

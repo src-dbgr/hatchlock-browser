@@ -6,7 +6,7 @@
 
 import type { Bridge, Connection } from '../bridge/bridge';
 import { BridgeFailure, HOST_EXITED, NO_HOST, PROTOCOL } from '../bridge/relay';
-import type { FillMode, FillResult } from '../page/inject';
+import type { FillMode, FillResult, FrameProbe } from '../page/inject';
 import {
   MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer, type CopyWhat, type GenerateOptions,
   needsSecondClick, type ItemKind, type ItemView, type Outcome, type PageInfo, type PageProblem, type ProposalView, type Request,
@@ -42,24 +42,40 @@ export interface TabsApi {
   get(tabId: number): Promise<TabInfo>;
 }
 
-/** Where the fill goes: the probed document (Chrome: its documentId) or the top frame of the tab (Firefox). */
+/**
+ * Where the fill goes: the probed document (Chrome: its documentId), else the probed frame of the tab (Firefox: its
+ * frame id, 0 for the top). Both come from the browser's answer to the injection, never from a page.
+ */
 export interface InjectTarget {
   readonly tabId: number;
   readonly documentId?: string | undefined;
   readonly frameId: number;
 }
 
+/** One document of the tab as the frame probe described it, and where it is (concept 6.6). */
+export interface ProbedFrame extends FrameProbe {
+  readonly target: InjectTarget;
+}
+
 export interface Injector {
   /** Injects the probe into the tab's top frame; null if the page does not allow it (browser pages, the store). */
   probe(tabId: number): Promise<{ readonly origin: string; readonly target: InjectTarget } | null>;
+  /**
+   * Probes every frame of the tab the extension may reach (the top one included); without it, or if it fails, only
+   * the top document is filled.
+   */
+  frames?(tabId: number): Promise<readonly ProbedFrame[]>;
   fill(target: InjectTarget, expectedOrigin: string, mode: FillMode, write: boolean, first: string,
     second: string, values?: Readonly<Record<string, string>>, expected?: readonly string[]): Promise<FillResult | null>;
 }
 
 interface Current {
   readonly tabId: number;
+  /** The document logins are looked up for and filled into: the top one, or the frame `chooseFrame` chose. */
   readonly page: PageInfo;
   readonly target: InjectTarget;
+  /** The tab's top-level page (its URL's origin, checked by the probe): a click acts only while it is still there. */
+  readonly top: PageInfo;
   readonly candidates: ReadonlyMap<string, CandidateView>;
   /** The cards and identities offered for the page's form (concept 5.7). */
   readonly items: ReadonlyMap<string, ItemView>;
@@ -96,6 +112,48 @@ function codeOf(e: unknown): string {
 
 function key(instance: string, ref: string): string {
   return `${instance}/${ref}`;
+}
+
+/**
+ * Whether a frame may be filled (concept 6.6): not the top document, its own document (an http or https address of
+ * exactly the origin the browser enforces, no `<iframe sandbox>` it can see), and an origin the lookups can name.
+ * A sandboxed document with an opaque origin reports `"null"` and is never one.
+ */
+export function frameFillable(frame: ProbedFrame): boolean {
+  return frame.target.frameId !== 0 && !frame.top && frame.own && frame.origin !== 'null'
+    && pageOf(frame.origin)?.origin === frame.origin;
+}
+
+/**
+ * The frame whose login the view offers, if not the top document's (concept 6.6). The top document comes first: with
+ * a focused field of its own it is always the one. Otherwise the one frame with a focused field (the user clicked
+ * into it), else, if the top document has no password field either, the one frame with a password field; several,
+ * and the top stays. A chosen frame that may not be filled (sandboxed, an opaque origin, a document without an
+ * address of its own) is never replaced by another: nothing is filled there, and `refused` says so. Which frame is
+ * chosen only decides what is offered; the logins are always those of the chosen document's own origin.
+ *
+ * @param top the top document the top probe checked against the tab's URL
+ */
+export function chooseFrame(top: InjectTarget, frames: readonly ProbedFrame[]): { frame: ProbedFrame | null;
+  refused: boolean } {
+  const none = { frame: null, refused: false };
+  // the top document as the frame probe saw it: the one the top probe checked (Chrome: the same document)
+  const topFrame = frames.find((f) => f.target.frameId === 0 && f.target.tabId === top.tabId && f.top
+    && (top.documentId === undefined || f.target.documentId === top.documentId));
+  if (topFrame === undefined || topFrame.focused) {
+    return none;
+  }
+  const subs = frames.filter((f) => f.target.frameId !== 0 && f.target.tabId === top.tabId);
+  const only = (wanted: (f: ProbedFrame) => boolean) => {
+    const hits = subs.filter(wanted);
+    return hits.length === 1 ? hits[0]! : null;
+  };
+  const chosen = only((f) => f.focused) ?? (topFrame.login || subs.some((f) => f.focused) ? null
+    : only((f) => f.login));
+  if (chosen === null) {
+    return none;
+  }
+  return frameFillable(chosen) ? { frame: chosen, refused: false } : { frame: null, refused: true };
 }
 
 export class Controller {
@@ -249,7 +307,10 @@ export class Controller {
       return { kind: 'ready', page: probed.page, pageProblem: probed.problem, vaults: [], locked, noAccess,
         lookupProblem: null };
     }
-    const page = probed.page;
+    const top = probed.page;
+    const login = await this.loginFrame(tabId, probed.target);
+    const page = login.frame === null ? top : pageOf(login.frame.origin)!;
+    const target = login.frame === null ? probed.target : login.frame.target;
     let lookupProblem: string | null = null;
     const vaults: VaultView[] = [];
     for (const { session } of open) {
@@ -261,7 +322,8 @@ export class Controller {
     }
     const imitation = vaults.some((v) => v.lookalike?.kind === 'strong');
     let formParts: { card: readonly string[]; identity: readonly string[] } = { card: [], identity: [] };
-    if (!imitation) {
+    // cards and identities only for the top document, and only while it is the one the view offers
+    if (!imitation && login.frame === null) {
       const added = await this.addItems(open.map((o) => o.session), page, probed.target, vaults);
       lookupProblem = added.problem ?? lookupProblem;
       formParts = added.parts;
@@ -279,11 +341,27 @@ export class Controller {
         items.set(key(item.instance, item.ref), item);
       }
     }
-    this.current = { tabId, page, target: probed.target, candidates, items, formParts, imitation };
+    this.current = { tabId, page, target, top, candidates, items, formParts, imitation };
     const codeOffer = await this.codeOffer(this.current);
     const anyItems = items.size > 0;
     return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem,
-      ...(codeOffer === null ? {} : { codeOffer }), ...(anyItems ? { formParts } : {}) };
+      ...(codeOffer === null ? {} : { codeOffer }), ...(anyItems ? { formParts } : {}),
+      ...(login.frame === null ? {} : { frame: { top } }), ...(login.refused ? { frameRefused: true } : {}) };
+  }
+
+  /** The frame the view offers (`chooseFrame`), or none: the top document (also when the frames cannot be probed). */
+  private async loginFrame(tabId: number, top: InjectTarget): Promise<{ frame: ProbedFrame | null;
+    refused: boolean }> {
+    if (this.injector.frames === undefined) {
+      return { frame: null, refused: false };
+    }
+    let frames: readonly ProbedFrame[];
+    try {
+      frames = await this.injector.frames(tabId);
+    } catch {
+      return { frame: null, refused: false };
+    }
+    return chooseFrame(top, frames);
   }
 
   /**
@@ -423,7 +501,7 @@ export class Controller {
     } catch {
       throw new BridgeFailure('PAGE_CHANGED');
     }
-    if (!tab.active || pageOf(tab.url)?.origin !== current.page.origin) {
+    if (!tab.active || pageOf(tab.url)?.origin !== current.top.origin) {
       throw new BridgeFailure('PAGE_CHANGED');
     }
     const session = this.bridge.session(instance);
@@ -655,7 +733,7 @@ export class Controller {
     } catch {
       throw new BridgeFailure('PAGE_CHANGED');
     }
-    if (!tab.active || pageOf(tab.url)?.origin !== current.page.origin) {
+    if (!tab.active || pageOf(tab.url)?.origin !== current.top.origin) {
       throw new BridgeFailure('PAGE_CHANGED');
     }
     return current;
