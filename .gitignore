@@ -7,3 +7,6 @@ coverage/
 *.pem
 *.key
 *.crx
+
+# agent-rules v3
+tmp/
