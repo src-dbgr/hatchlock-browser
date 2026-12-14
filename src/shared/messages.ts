@@ -144,8 +144,13 @@ export type CodeAfterFill =
   | { readonly copied: true; readonly period: number; readonly remaining: number }
   | { readonly copied: false; readonly code: string };
 
-/** Why the page gets no candidates. */
-export type PageProblem = 'unsupported' | 'origin-mismatch';
+/**
+ * Why the page gets no candidates. `no-grant`: the browser does not let the extension read the active tab (its URL
+ * is not given): there is no `activeTab` grant for it and no host permission. The toolbar popup always has one (its
+ * click grants it) except on pages the browser never grants (`chrome://` …); the side panel, which stays open
+ * across tab switches, has one only after the user invoked Hatchlock on that page (button, shortcut).
+ */
+export type PageProblem = 'unsupported' | 'origin-mismatch' | 'no-grant';
 
 export type View =
   | { readonly kind: 'no-host' }

@@ -1,8 +1,8 @@
 /**
  * The background (service worker in Chrome, event page in Firefox): wires the browser's APIs to the bridge and the
- * controller. It answers only the extension's own popup and the options page's *Disconnect*, and, while the user
- * has the inline menu on, that menu's one request (`inline-open`, from its content script) and the extension
- * window it opens: no `externally_connectable`, no message from a web page, no `postMessage` listener (concept 7.1,
+ * controller. It answers only the extension's own popup and side panels and the options page's *Disconnect*, and,
+ * while the user has the inline menu on, that menu's one request (`inline-open`, from its content script) and the
+ * extension window it opens: no `externally_connectable`, no message from a web page, no `postMessage` listener (concept 7.1,
  * 7.4). It logs nothing.
  */
 

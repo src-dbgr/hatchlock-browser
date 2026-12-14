@@ -215,11 +215,22 @@ export interface PopupOptions {
   readonly root: HTMLElement;
   readonly send: Send;
   readonly tabId: number;
-  /** Closes the popup (after a fill). */
+  /** Closes the popup (after a fill). Not called in the side panel, which stays open and says that it filled. */
   readonly close: () => void;
   /** Opens the options page. */
   readonly openSettings: () => void;
   readonly guard: ActionGuard;
+  /**
+   * The toolbar popup only, where the browser can open the side panel (sidebar): *Open in side panel*, which opens
+   * it (the click is the user gesture the browser requires) and closes the popup.
+   */
+  readonly openPanel?: (() => void) | undefined;
+  /**
+   * The side panel (Chrome `side_panel`, Firefox `sidebar_action`): it stays open across tab switches and
+   * navigations, so its page changes (`show`), and the browser may not let it read the page it now shows (no
+   * `activeTab` grant for that tab): then it says how to grant it. It never closes itself.
+   */
+  readonly panel?: boolean | undefined;
 }
 
 /** The key of a focusable element across re-renders: its list item's key and its own (see `button`). */
@@ -233,6 +244,13 @@ function focusKeyOf(node: Element | null): string | null {
 
 export class Popup {
   private view: View | null = null;
+  /** The tab this UI shows; the side panel changes it (`show`). */
+  private tabId: number;
+  /**
+   * Counts the tabs (and pages) shown: an answer to a request sent for an earlier one is dropped, so the side panel
+   * never shows a view of a tab other than the one it now shows (tab switches race with the answers).
+   */
+  private generation = 0;
   private notice: Notice | null = null;
   /** The notice was set by the last request and has not been announced yet. */
   private noticeFresh = false;
@@ -271,6 +289,7 @@ export class Popup {
   private countdownRun = 0;
 
   constructor(private readonly options: PopupOptions) {
+    this.tabId = options.tabId;
     this.content = el('div', undefined, 'content');
     this.status = el('div', undefined, 'sr-only');
     this.status.setAttribute('role', 'status');
@@ -297,11 +316,47 @@ export class Popup {
   }
 
   async reload(): Promise<void> {
-    const response = await this.call({ type: 'view', tabId: this.options.tabId });
+    const generation = this.generation;
+    const response = await this.call({ type: 'view', tabId: this.tabId });
+    if (generation !== this.generation) {
+      return; // a view of a tab (or page) the panel no longer shows
+    }
     if (response?.view !== undefined) {
       this.view = response.view;
     }
     this.render();
+  }
+
+  /**
+   * The side panel: the active tab changed, or its page is changing. Everything shown for the earlier page goes at
+   * once (its logins, a confirmation, a proposal, a notice), so nothing of it can be clicked; with `tabId` the view
+   * of that tab is then asked for, without it the panel waits (a page that is loading). An answer still on its way
+   * for the earlier page is dropped. The background binds every click to the tab and origin of the last view it
+   * gave this panel and checks both again at the click.
+   */
+  async show(tabId: number | null): Promise<void> {
+    this.generation++;
+    this.view = null;
+    this.setNotice(null);
+    this.confirming = null;
+    this.confirmingDisconnect = false;
+    this.confirmingItem = null;
+    this.proposal = null;
+    this.generating = null;
+    this.writeInstance = null;
+    this.stopCountdown();
+    this.render();
+    if (tabId !== null) {
+      this.tabId = tabId;
+      await this.reload();
+    }
+  }
+
+  /** The side panel got the focus again: if it could not read the page, try again (the user may have granted it). */
+  async refocused(): Promise<void> {
+    if (this.view?.kind === 'ready' && this.view.pageProblem === 'no-grant' && !this.busy) {
+      await this.reload();
+    }
   }
 
   private async call(request: Request): Promise<Response | null> {
@@ -329,7 +384,11 @@ export class Popup {
     this.setNotice(null);
     this.stopCountdown();
     this.render();
+    const generation = this.generation;
     const response = await this.call(request);
+    if (generation !== this.generation) {
+      return; // the side panel moved on to another tab or page meanwhile: this answer is not about what it shows
+    }
     if (response === null) {
       this.render();
       return;
@@ -355,7 +414,13 @@ export class Popup {
     if (outcome !== undefined) {
       if (outcome.kind === 'done' && outcome.what === 'filled') {
         if (outcome.code === undefined) {
-          this.options.close();
+          if (this.options.panel !== true) {
+            this.options.close();
+            return;
+          }
+          // the side panel stays open: it says so instead
+          this.setNotice({ text: t('notice_filled'), action: null, urgent: false });
+          this.render();
           return;
         }
         // the code after the fill: the popup stays open to say whether the app copied it, and for how long
@@ -651,6 +716,9 @@ export class Popup {
   }
 
   private pageProblemText(problem: string | null): string {
+    if (problem === 'no-grant' && this.options.panel === true) {
+      return t('panel_noGrant');
+    }
     return problem === 'origin-mismatch' ? t('ready_originMismatch') : t('ready_onlyHttp');
   }
 
@@ -660,7 +728,12 @@ export class Popup {
     const header = el('header');
     const title = el('h1', t('extName'));
     title.tabIndex = -1;
-    header.append(title, button(t('popup_settings'), () => this.options.openSettings(), 'link', 'settings'));
+    header.append(title);
+    const openPanel = this.options.openPanel;
+    if (openPanel !== undefined && this.options.panel !== true) {
+      header.append(button(t('popup_openPanel'), () => openPanel(), 'link', 'open-panel'));
+    }
+    header.append(button(t('popup_settings'), () => this.options.openSettings(), 'link', 'settings'));
     root.append(header);
     const view = this.view;
     if (view === null) {
@@ -781,6 +854,10 @@ export class Popup {
     const page = view.page;
     if (view.pageProblem !== null || page === null) {
       this.message(root, this.pageProblemText(view.pageProblem));
+      if (view.pageProblem === 'no-grant' && this.options.panel === true) {
+        // a click here grants nothing: it only asks again, after the user invoked Hatchlock on the page
+        root.append(button(t('panel_checkAgain'), () => void this.reload(), 'secondary', 'check-again'));
+      }
       return;
     }
     root.append(el('p', hostWithPort(page), 'host'));

@@ -5,6 +5,12 @@ body {
   max-width: 400px;
 }
 
+/* the side panel (panel.html): as wide as the browser makes it */
+html[data-ui="panel"] body {
+  min-width: 0;
+  max-width: none;
+}
+
 main {
   padding: 12px 14px;
 }
@@ -170,6 +176,11 @@ header {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+}
+
+/* the links (Open in side panel, Settings) together at the end */
+header h1 {
+  margin-right: auto;
 }
 
 footer {

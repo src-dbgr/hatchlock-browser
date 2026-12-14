@@ -494,6 +494,11 @@ export class Controller {
     } catch {
       return { page: null, problem: 'unsupported' };
     }
+    if (tab.active && tab.url === undefined) {
+      // the browser withholds the URL: no activeTab grant for this tab and no host permission (the side panel on a
+      // tab the user has not invoked Hatchlock on). Nothing is probed; the user has to invoke it on this page.
+      return { page: null, problem: 'no-grant' };
+    }
     const page = tab.active ? pageOf(tab.url) : null;
     if (page === null) {
       return { page: null, problem: 'unsupported' };

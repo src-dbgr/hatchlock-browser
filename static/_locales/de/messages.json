@@ -873,5 +873,17 @@
   },
   "part_birthDate": {
     "message": "Geburtsdatum"
+  },
+  "popup_openPanel": {
+    "message": "In der Seitenleiste öffnen"
+  },
+  "notice_filled": {
+    "message": "Login ausgefüllt."
+  },
+  "panel_noGrant": {
+    "message": "Hatchlock darf diese Seite noch nicht lesen. Klicken Sie auf dieser Seite auf die Hatchlock-Schaltfläche in der Symbolleiste (oder drücken Sie ihr Tastenkürzel) und prüfen Sie dann hier erneut. Hatchlock liest eine Seite erst, nachdem Sie es dort aufgerufen haben."
+  },
+  "panel_checkAgain": {
+    "message": "Erneut prüfen"
   }
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Controller, type InjectTarget, type Injector, type TabInfo } from '../src/background/controller';
 import { Bridge } from '../src/bridge/bridge';
 import { importPairingKey } from '../src/bridge/crypto';
@@ -170,6 +170,35 @@ describe('view', () => {
     tab = { active: true, url: 'file:///etc/passwd' };
     expect(await view()).toMatchObject({ kind: 'ready', pageProblem: 'unsupported' });
     expect(app.requests).toEqual([]);
+  });
+
+  it('without a grant for the tab (no URL given): no-grant, nothing probed, nothing asked of the app', async () => {
+    withLogins();
+    await pair();
+    const probe = vi.spyOn(injector, 'probe');
+    tab = { active: true };
+    expect(await view()).toMatchObject({ kind: 'ready', pageProblem: 'no-grant', page: null, vaults: [] });
+    // a tab that is not the active one is never shown, granted or not
+    tab = { active: false };
+    expect(await view()).toMatchObject({ kind: 'ready', pageProblem: 'unsupported', page: null });
+    tab = { active: false, url: 'https://example.com/login' };
+    expect(await view()).toMatchObject({ kind: 'ready', pageProblem: 'unsupported', page: null });
+    expect(probe).not.toHaveBeenCalled();
+    expect(app.requests).toEqual([]);
+  });
+
+  it('a click after the grant ended (the tab loaded another site, or another tab is active) fills nothing', async () => {
+    withLogins();
+    await pair();
+    const [first] = await ready();
+    tab = { active: true }; // the URL is withheld again: the grant ended
+    expect((await controller.handle({ type: 'fill', instance: A, ref: first!.ref, confirmed: false })).outcome)
+      .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
+    tab = { active: false, url: 'https://example.com/login' }; // the side panel's window shows another tab now
+    expect((await controller.handle({ type: 'fill', instance: A, ref: first!.ref, confirmed: false })).outcome)
+      .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
+    expect(injector.calls.filter((c) => c.write)).toEqual([]);
+    expect(app.requests.filter((r) => r.type !== 'candidates')).toEqual([]);
   });
 
   it('shows the pairing while one is pending', async () => {

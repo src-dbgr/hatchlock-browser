@@ -38,6 +38,38 @@ export function isFromOptions(sender: Sender, runtimeId: string, optionsUrl: str
   return sender.id === runtimeId && sender.url === optionsUrl;
 }
 
+/**
+ * The extension's own side panel (Chrome `side_panel`, Firefox `sidebar_action`): exact URL, no tab (a panel is not
+ * a tab; the same page opened in a tab is refused), from no other extension.
+ */
+export function isFromPanel(sender: Sender, runtimeId: string, panelUrl: string): boolean {
+  return sender.id === runtimeId && sender.tab === undefined && sender.url === panelUrl;
+}
+
+/** The prefix of a side panel's UI key; the rest is the random token that panel chose when it loaded. */
+export const PANEL_UI = 'panel:';
+
+/** At most this many side panels keep a view at once (one per browser window; the oldest is dropped). */
+export const MAX_PANELS = 8;
+
+/**
+ * A side panel's message: `{ panel, request }`. Every window can have its own panel, all with the same URL, so each
+ * names itself with a random token (128 bits, base64url) chosen when it loaded: it gets its own view and candidates,
+ * and a click in one panel never acts on the tab another one showed. The token is no secret and no authority (only
+ * the extension's own panel page passes the gate); it only keeps the panels apart.
+ */
+export function parsePanelMessage(value: unknown): { ui: string; request: Request } | null {
+  if (typeof value !== 'object' || value === null) {
+    return null;
+  }
+  const m = value as Record<string, unknown>;
+  if (typeof m.panel !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(m.panel)) {
+    return null;
+  }
+  const request = parseRequest(m.request);
+  return request === null ? null : { ui: PANEL_UI + m.panel, request };
+}
+
 /** The inline menu's routes (background/inline.ts): its content script's request and its extension window. */
 export interface InlineRoutes {
   /** Synchronous pre-check: the sender may be the inline menu's content script. */
@@ -76,6 +108,7 @@ export function listen(runtime: MessageRuntime, handle: (request: Request, ui: s
   afterEach: () => void = () => undefined, inline?: InlineRoutes): void {
   const popupUrl = runtime.getURL('popup.html');
   const optionsUrl = runtime.getURL('options.html');
+  const panelUrl = runtime.getURL('panel.html');
   let chain: Promise<unknown> = Promise.resolve();
   const run = (work: () => Promise<Response>, sendResponse: (response: Response) => void): void => {
     const next = chain.then(work);
@@ -92,6 +125,14 @@ export function listen(runtime: MessageRuntime, handle: (request: Request, ui: s
         return false;
       }
       run(() => handle(request, fromPopup ? TOOLBAR_POPUP : OPTIONS_PAGE), sendResponse);
+      return true;
+    }
+    if (isFromPanel(sender, runtime.id, panelUrl)) {
+      const parsed = parsePanelMessage(message);
+      if (parsed === null) {
+        return false;
+      }
+      run(() => handle(parsed.request, parsed.ui), sendResponse);
       return true;
     }
     if (inline === undefined) {
@@ -123,8 +164,8 @@ export function listen(runtime: MessageRuntime, handle: (request: Request, ui: s
 }
 
 /**
- * One handler (a Controller) per UI, made on first use: the toolbar popup, the options page, and each extension
- * window of the inline menu. Each keeps the view and the candidates it showed, so a Fill always acts on the tab
+ * One handler (a Controller) per UI, made on first use: the toolbar popup, the options page, each side panel and
+ * each extension window of the inline menu. Each keeps the view and the candidates it showed, so a Fill always acts on the tab
  * that UI viewed, never on one another UI viewed in between.
  */
 export function perUi<T>(make: () => T): { get(ui: string): T; prune(open: ReadonlySet<string>): void } {
@@ -135,6 +176,12 @@ export function perUi<T>(make: () => T): { get(ui: string): T; prune(open: Reado
       if (c === undefined) {
         c = make();
         all.set(ui, c);
+        // a panel that was closed sends nothing more: keep only the most recent ones (a dropped panel's next click
+        // finds no candidates and its next view starts afresh)
+        const panels = [...all.keys()].filter((key) => key.startsWith(PANEL_UI));
+        for (const key of panels.slice(0, Math.max(0, panels.length - MAX_PANELS))) {
+          all.delete(key);
+        }
       }
       return c;
     },

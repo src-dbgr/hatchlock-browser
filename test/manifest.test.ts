@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GECKO_ID, OPTIONAL_HOST_PERMISSIONS, PERMISSIONS, devKey, manifest } from '../scripts/manifest.mjs';
+import { CHROME_PERMISSIONS, GECKO_ID, OPTIONAL_HOST_PERMISSIONS, PERMISSIONS, devKey, manifest } from '../scripts/manifest.mjs';
 import { INLINE_SCRIPT } from '../src/background/inline';
 import { INLINE_MENU_ORIGINS } from '../src/shared/settings';
 
@@ -13,13 +13,20 @@ function chromiumId(key: string): string {
   return [...digest].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
 }
 
+/** The permission set of each build: the four of the concept, and Chrome's API permission for the side panel. */
+const EXPECTED_PERMISSIONS = {
+  chrome: ['nativeMessaging', 'activeTab', 'scripting', 'storage', 'sidePanel'],
+  firefox: ['nativeMessaging', 'activeTab', 'scripting', 'storage'],
+} as const;
+
 describe('manifests', () => {
   for (const target of ['chrome', 'firefox'] as const) {
-    it(`${target}: exactly the four permissions, no host access at install, no content scripts, no external messaging`, () => {
+    it(`${target}: exactly its permissions, no host access at install, no content scripts, no external messaging`, () => {
       const m = manifest(target, { version: '1.2.3' });
       expect(m.manifest_version).toBe(3);
-      expect(m.permissions).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
+      expect(m.permissions).toEqual(EXPECTED_PERMISSIONS[target]);
       expect(PERMISSIONS).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
+      expect(CHROME_PERMISSIONS).toEqual(EXPECTED_PERMISSIONS.chrome);
       // the inline menu's access to websites is optional: asked for only when the user turns the menu on
       expect(m.optional_host_permissions).toEqual(['http://*/*', 'https://*/*']);
       expect(OPTIONAL_HOST_PERMISSIONS).toEqual(INLINE_MENU_ORIGINS);
@@ -44,7 +51,7 @@ describe('manifests', () => {
       expect(existsSync(new URL('static/_locales/de/messages.json', root))).toBe(true);
       expect((m.commands as { _execute_action: { description: string } })._execute_action.description)
         .toBe('__MSG_commandOpen__');
-      expect(m.permissions).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
+      expect(m.permissions).toEqual(EXPECTED_PERMISSIONS[target]);
       expect((m.content_security_policy as { extension_pages: string }).extension_pages).toBe("default-src 'none'; "
         + "script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; "
         + "frame-ancestors 'none'");
@@ -56,9 +63,40 @@ describe('manifests', () => {
       const m = manifest(target, { version: '1.2.3' });
       expect(m.options_ui).toEqual({ page: 'options.html', open_in_tab: true });
       expect(m).not.toHaveProperty('options_page');
-      expect(m.permissions).toEqual(['nativeMessaging', 'activeTab', 'scripting', 'storage']);
+      expect(m.permissions).toEqual(EXPECTED_PERMISSIONS[target]);
     });
   }
+
+  it('chrome: the side panel shows panel.html and adds only the sidePanel API permission, no host access', () => {
+    const m = manifest('chrome', { version: '1.2.3' });
+    expect(m.side_panel).toEqual({ default_path: 'panel.html' });
+    expect(m).not.toHaveProperty('sidebar_action');
+    // the toolbar button still opens the popup (whose click grants activeTab); the panel is opened from there
+    expect((m.action as { default_popup: string }).default_popup).toBe('popup.html');
+    expect(m.minimum_chrome_version).toBe('116');
+    const added = (m.permissions as string[]).filter((p) => !PERMISSIONS.includes(p));
+    expect(added).toEqual(['sidePanel']);
+    expect(m).not.toHaveProperty('host_permissions');
+    expect(m.optional_host_permissions).toEqual(['http://*/*', 'https://*/*']);
+    expect(existsSync(new URL('static/panel.html', root))).toBe(true);
+  });
+
+  it('firefox: the sidebar shows panel.html, closed at install, with no permission at all', () => {
+    const m = manifest('firefox', { version: '1.2.3' });
+    expect(m.sidebar_action).toEqual({ default_panel: 'panel.html', default_title: '__MSG_extName__',
+      default_icon: { 16: 'icons/icon-16.png', 32: 'icons/icon-32.png' }, open_at_install: false });
+    expect(m).not.toHaveProperty('side_panel');
+    expect(m.permissions).toEqual(PERMISSIONS);
+    expect(m).not.toHaveProperty('host_permissions');
+    expect(m.optional_host_permissions).toEqual(['http://*/*', 'https://*/*']);
+  });
+
+  it('the side panel is the popup page: the same script and styles, marked as the panel', () => {
+    const popup = readFileSync(new URL('static/popup.html', root), 'utf8');
+    const panel = readFileSync(new URL('static/panel.html', root), 'utf8');
+    expect(panel).toBe(popup.replace('<html lang="en">', '<html lang="en" data-ui="panel">'));
+    expect(panel).toContain('<script src="popup.js" defer></script>');
+  });
 
   it('the registered content script stays within the optional host permissions: top frame, document_idle', () => {
     expect(INLINE_SCRIPT).toEqual({ id: 'hatchlock-inline-menu', matches: ['http://*/*', 'https://*/*'],

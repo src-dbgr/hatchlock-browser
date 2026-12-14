@@ -886,5 +886,17 @@
   },
   "part_birthDate": {
     "message": "birth date"
+  },
+  "popup_openPanel": {
+    "message": "Open in side panel"
+  },
+  "notice_filled": {
+    "message": "Login filled."
+  },
+  "panel_noGrant": {
+    "message": "Hatchlock may not read this page yet. Click the Hatchlock button in the toolbar on this page (or press its keyboard shortcut) and then check again here. Hatchlock reads a page only after you invoked it there."
+  },
+  "panel_checkAgain": {
+    "message": "Check again"
   }
 }
