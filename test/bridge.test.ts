@@ -3,7 +3,7 @@ import { Bridge, parseCandidates, parseHealth, type Connection } from '../src/br
 import { importPairingKey } from '../src/bridge/crypto';
 import { parseSecretFrame, secretFrame } from '../src/bridge/frames';
 import { memoryPairingStore } from '../src/bridge/pairing-store';
-import { BridgeFailure, MAX_LATE } from '../src/bridge/relay';
+import { BridgeFailure, MAX_LATE, failureOfDisconnect } from '../src/bridge/relay';
 import type { Session } from '../src/bridge/session';
 import type { PageInfo } from '../src/shared/messages';
 import { FakeHatchlock, frame } from './fake-hatchlock';
@@ -68,6 +68,19 @@ describe('status and start', () => {
     bridge.closeAll();
     app.connectError = 'Native host has exited.';
     expect(await code(bridge.status())).toBe('HOST_EXITED');
+  });
+
+  it('takes every other reason of the browser for a relay that exited (no exit code reaches the extension)', () => {
+    // Chrome: the relay exited (e.g. exit code 4, Java option variables weaken its JVM) or wrote no valid frame;
+    // Firefox: a generic error or none at all
+    for (const reason of ['Native host has exited.', 'Error when communicating with the native messaging host.',
+      'An unexpected error occurred', null]) {
+      expect(failureOfDisconnect(reason), String(reason)).toBe('HOST_EXITED');
+    }
+    for (const reason of ['Specified native messaging host not found.', 'No such native application hatchlock',
+      'Access to the specified native messaging host is forbidden.']) {
+      expect(failureOfDisconnect(reason), reason).toBe('NO_HOST');
+    }
   });
 
   it('lists every live instance with its state', async () => {

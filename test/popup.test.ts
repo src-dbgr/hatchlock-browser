@@ -74,6 +74,20 @@ describe('status states', () => {
     expect(screen.getByText('Hatchlock\'s browser connection is not set up.')).toBeTruthy();
   });
 
+  it('host failed: lists the likely causes with their actions, Java option variables among them', async () => {
+    await open({ kind: 'host-failed' });
+    expect(screen.getByText('The connection to Hatchlock stopped.')).toBeTruthy();
+    const hints = [...document.querySelectorAll('ul.hints li')].map((li) => li.textContent);
+    expect(hints).toEqual([
+      'A one-off failure: open this popup again.',
+      'Java option variables such as _JAVA_OPTIONS or JAVA_TOOL_OPTIONS are set for the browser: remove them and '
+        + 'restart the browser.',
+      'Hatchlock was moved or is installed where others can change it: in Hatchlock, open Settings, Browser '
+        + 'extension, Set up browsers.',
+    ]);
+    expect(document.body.textContent).not.toContain('must be installed where only you');
+  });
+
   it('revoked: Connect again and Forget, nothing deleted by itself', async () => {
     await open({ kind: 'revoked' });
     expect(screen.getByText('This browser is no longer connected to Hatchlock.')).toBeTruthy();

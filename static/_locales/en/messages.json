@@ -221,7 +221,16 @@
     "message": "The connection to Hatchlock stopped."
   },
   "view_hostFailedDetail": {
-    "message": "Hatchlock must be installed where only you can change it. Run Set up browsers in Hatchlock again."
+    "message": "Hatchlock's browser connection ended before it answered. Likely causes:"
+  },
+  "view_hostFailedRetry": {
+    "message": "A one-off failure: open this popup again."
+  },
+  "view_hostFailedJava": {
+    "message": "Java option variables such as _JAVA_OPTIONS or JAVA_TOOL_OPTIONS are set for the browser: remove them and restart the browser."
+  },
+  "view_hostFailedSetup": {
+    "message": "Hatchlock was moved or is installed where others can change it: in Hatchlock, open Settings, Browser extension, Set up browsers."
   },
   "view_notRunning": {
     "message": "Hatchlock is not running."

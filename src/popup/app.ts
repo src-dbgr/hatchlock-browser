@@ -841,7 +841,7 @@ export class Popup {
         this.message(root, t('view_noHost'), t('view_noHostDetail'));
         break;
       case 'host-failed':
-        this.message(root, t('view_hostFailed'), t('view_hostFailedDetail'));
+        this.hostFailed(root);
         break;
       case 'not-running':
         this.message(root, t('view_notRunning'));
@@ -887,6 +887,20 @@ export class Popup {
         this.footer(root);
         break;
     }
+  }
+
+  /**
+   * The relay ended before it answered. The browser gives no exit code, so the causes cannot be told apart: the
+   * popup lists the likely ones, each with its action (the relay also refuses to start when Java option variables
+   * in the browser's environment weaken its JVM; the reason is in the browser's log of native hosts).
+   */
+  private hostFailed(root: HTMLElement): void {
+    this.message(root, t('view_hostFailed'), t('view_hostFailedDetail'));
+    const list = el('ul', undefined, 'hints muted');
+    for (const hint of [t('view_hostFailedRetry'), t('view_hostFailedJava'), t('view_hostFailedSetup')]) {
+      list.append(el('li', hint));
+    }
+    root.append(list);
   }
 
   private message(root: HTMLElement, title: string, detail?: string): void {
