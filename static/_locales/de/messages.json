@@ -68,6 +68,12 @@
   "err_frameRefused": {
     "message": "Dieser Frame ist in einer Sandbox oder hat keine eigene Adresse. Es wurde nichts ausgefüllt."
   },
+  "err_frameCrossOrigin": {
+    "message": "Innerhalb eines Frames einer anderen Website nicht verfügbar. Öffnen Sie diese Website in einem eigenen Tab."
+  },
+  "err_confirmFrame": {
+    "message": "Dieses Anmeldeformular ist in einem Frame einer anderen Website. Öffnen Sie Hatchlock erneut und bestätigen Sie das Ausfüllen."
+  },
   "err_notFound": {
     "message": "Dieses Login wurde in Hatchlock geändert. Öffnen Sie Hatchlock erneut."
   },
@@ -275,7 +281,10 @@
     }
   },
   "ready_frameRefused": {
-    "message": "Das Anmeldeformular dieser Seite ist in einem Sandbox-Frame oder in einem Frame ohne eigene Adresse. Hatchlock füllt es nicht aus."
+    "message": "Das Anmeldeformular dieser Seite ist in einem Frame, den Hatchlock nicht ausfüllt: in einer Sandbox (oder möglicherweise von der Seite in eine Sandbox gesetzt), in einem anderen Frame verschachtelt oder ohne eigene Adresse."
+  },
+  "ready_frameUnchecked": {
+    "message": "Das Anmeldeformular dieser Seite ist in einem Frame einer anderen Website. Dieser Browser kann nicht prüfen, ob die Seite diesen Frame verbirgt oder überdeckt, daher füllt Hatchlock ihn nicht aus."
   },
   "ready_lookupMoreInApp": {
     "message": "Hatchlock bittet Sie, in der App weitere Abfragen zu erlauben."
@@ -413,6 +422,53 @@
         "content": "$1"
       },
       "to": {
+        "content": "$2"
+      }
+    }
+  },
+  "confirm_fillFrame": {
+    "message": "In $FRAME$ ausfüllen, einen Frame innerhalb der Seite $TOP$?",
+    "placeholders": {
+      "frame": {
+        "content": "$1"
+      },
+      "top": {
+        "content": "$2"
+      }
+    }
+  },
+  "confirm_fillSiteFrame": {
+    "message": "Das Login von $FROM$ in $FRAME$ ausfüllen, einen Frame innerhalb der Seite $TOP$?",
+    "placeholders": {
+      "frame": {
+        "content": "$1"
+      },
+      "from": {
+        "content": "$2"
+      },
+      "top": {
+        "content": "$3"
+      }
+    }
+  },
+  "confirm_fillCodeFrame": {
+    "message": "Den Einmalcode in $FRAME$ ausfüllen, einen Frame innerhalb der Seite $TOP$?",
+    "placeholders": {
+      "frame": {
+        "content": "$1"
+      },
+      "top": {
+        "content": "$2"
+      }
+    }
+  },
+  "confirm_inFrame": {
+    "message": "$FRAME$ ist ein Frame innerhalb der Seite $TOP$.",
+    "placeholders": {
+      "frame": {
+        "content": "$1"
+      },
+      "top": {
         "content": "$2"
       }
     }

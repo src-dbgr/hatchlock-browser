@@ -40,14 +40,18 @@ interface Notice {
 /** The id of the hidden description of the action guard's buttons while they wait. */
 const GUARD_HINT_ID = 'guard-hint';
 
-/** What a confirmation of a `site` match is for: a fill, or the app's copy of the password or the code. */
-type ConfirmAction = 'fill' | 'password' | 'totp';
+/**
+ * What a confirmation is for: a fill, or the app's copy of the password or the code (a `site` match), or the fill of
+ * a code into a frame of another origin than the top page.
+ */
+type ConfirmAction = 'fill' | 'password' | 'totp' | 'code';
 
 /** The question, the confirming button's label and the focus key of the button that opened it. */
 const CONFIRM: Readonly<Record<ConfirmAction, { question: MessageKey; label: MessageKey; opener: string }>> = {
   fill: { question: 'confirm_fill', label: 'action_fill', opener: 'fill' },
   password: { question: 'confirm_copyPassword', label: 'action_copyPassword', opener: 'copy-password' },
   totp: { question: 'confirm_copyCode', label: 'action_copyCode', opener: 'copy-code' },
+  code: { question: 'confirm_fillCodeFrame', label: 'action_fillCode', opener: 'fill-code' },
 };
 
 /** The notice of each copy: the app clears the clipboard after 20 s. */
@@ -77,6 +81,8 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   PAGE_CHANGED: 'err_pageChanged',
   NOT_TOP: 'err_pageChanged',
   FRAME_REFUSED: 'err_frameRefused',
+  FRAME_CROSS_ORIGIN: 'err_frameCrossOrigin',
+  CONFIRM_FRAME: 'err_confirmFrame',
   NOT_FOUND: 'err_notFound',
   NO_PASSWORD: 'err_noPassword',
   NO_TOTP: 'err_noTotp',
@@ -792,8 +798,9 @@ export class Popup {
     if (page.scheme === 'http') {
       root.append(el('p', t('ready_http'), 'warning'));
     }
-    if (view.frameRefused === true) {
-      root.append(el('p', t('ready_frameRefused'), 'muted'));
+    if (view.frameRefused !== undefined) {
+      root.append(el('p', t(view.frameRefused === 'unchecked' ? 'ready_frameUnchecked' : 'ready_frameRefused'),
+        'muted'));
     }
     if (view.codeOffer !== undefined) {
       this.codeOffer(root, view.codeOffer, view.vaults);
@@ -824,8 +831,10 @@ export class Popup {
     if (!any && lookalikes.length === 0 && view.lookupProblem === null) {
       root.append(el('p', t('ready_noLogins', { host: displayHost(page.host) }), 'muted'));
     }
+    // no picker, no save or generate inside a frame of another origin than the top page (concept 6.6)
+    const crossFrame = this.crossFrameTop() !== null;
     if (!any && !lookalikes.some((l) => l.kind === 'strong') && view.lookupProblem === null
-      && view.vaults.length > 0) {
+      && view.vaults.length > 0 && !crossFrame) {
       this.search(root, view.vaults);
     }
     for (const vault of view.vaults) {
@@ -834,7 +843,7 @@ export class Popup {
       }
     }
     this.items(root, view);
-    if (view.vaults.length > 0) {
+    if (view.vaults.length > 0 && !crossFrame) {
       this.writes(root, view.vaults, page.host);
     }
   }
@@ -1245,19 +1254,20 @@ export class Popup {
     if (c.health.length > 0 && !c.reprompt) {
       li.append(this.health(c, id, describedBy));
     }
+    const frameTop = this.crossFrameTop();
     if (this.confirming?.candidate === c) {
       const action = this.confirming.action;
       const texts = CONFIRM[action];
       const box = el('div', undefined, 'confirm');
-      const hosts = { from: displayHost(c.matchedHost), to: displayHost(pageHost) };
-      const question = el('p', t(texts.question as 'confirm_fill', hosts));
+      const question = el('p', this.confirmText(action, c, pageHost, frameTop));
       question.id = `${id}-confirm`;
       box.append(question);
       box.append(
         this.guardedButton(t(texts.label as 'action_fill'), () => {
           this.confirming = null;
           void this.run(action === 'fill' ? { type: 'fill', instance: c.instance, ref: c.ref, confirmed: true }
-            : { type: 'copy', instance: c.instance, ref: c.ref, what: action, confirmed: true });
+            : action === 'code' ? { type: 'fill-code', instance: c.instance, ref: c.ref, confirmed: true }
+              : { type: 'copy', instance: c.instance, ref: c.ref, what: action, confirmed: true });
         }, 'primary', action === 'fill' ? 'confirm-fill' : `confirm-${texts.opener}`, question.id),
         button(t('common_cancel'), () => {
           this.confirming = null;
@@ -1267,9 +1277,14 @@ export class Popup {
       li.append(box);
       return li;
     }
-    /** A site match needs a second click on a confirmation naming both hosts (a fill, a password, a code). */
+    /**
+     * A site match needs a second click on a confirmation naming both hosts (a fill, a password, a code); so does a
+     * fill (a login or a code) into a frame of another origin, naming the frame's host and the top page's.
+     */
     const confirmFirst = (action: ConfirmAction): boolean => {
-      if (c.match !== 'site') {
+      const intoFrame = frameTop !== null && (action === 'fill' || action === 'code');
+      const needed = action === 'code' ? intoFrame : c.match === 'site' || intoFrame;
+      if (!needed) {
         return false;
       }
       this.confirming = { candidate: c, action };
@@ -1284,8 +1299,11 @@ export class Popup {
       }
     }, 'primary', 'fill', describedBy));
     if (c.hasTotp) {
-      actions.append(this.guardedButton(t('action_fillCode'), () => void this.run({ type: 'fill-code',
-        instance: c.instance, ref: c.ref }), undefined, 'fill-code', describedBy));
+      actions.append(this.guardedButton(t('action_fillCode'), () => {
+        if (!confirmFirst('code')) {
+          void this.run({ type: 'fill-code', instance: c.instance, ref: c.ref });
+        }
+      }, undefined, 'fill-code', describedBy));
     }
     // the app copies: the value never comes into this popup (concept 5.3); Fill stays the main button, the copies
     // are secondary (a copy reaches the whole system's clipboard, a fill only the checked field)
@@ -1304,6 +1322,37 @@ export class Popup {
     }
     li.append(actions);
     return li;
+  }
+
+  /** The top page, while the logins are those of a frame of another origin (concept 6.6); null otherwise. */
+  private crossFrameTop(): PageInfo | null {
+    const view = this.view;
+    if (view?.kind !== 'ready' || view.page === null || view.frame === undefined
+      || view.frame.top.origin === view.page.origin) {
+      return null;
+    }
+    return view.frame.top;
+  }
+
+  /**
+   * The question of a confirmation. A site match names the login's host and the page's; inside a frame of another
+   * origin, the frame's host and the top page's as well (a fill into such a frame always asks).
+   */
+  private confirmText(action: ConfirmAction, c: CandidateView, pageHost: string, frameTop: PageInfo | null): string {
+    const from = displayHost(c.matchedHost);
+    const to = displayHost(pageHost);
+    if (frameTop === null) {
+      return t(CONFIRM[action].question as 'confirm_fill', { from, to });
+    }
+    const frame = { frame: to, top: hostWithPort(frameTop) };
+    switch (action) {
+      case 'fill':
+        return c.match === 'site' ? t('confirm_fillSiteFrame', { from, ...frame }) : t('confirm_fillFrame', frame);
+      case 'code':
+        return t('confirm_fillCodeFrame', frame);
+      default:
+        return `${t(CONFIRM[action].question as 'confirm_fill', { from, to })} ${t('confirm_inFrame', frame)}`;
+    }
   }
 
   /**

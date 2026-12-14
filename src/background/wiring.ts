@@ -3,7 +3,8 @@
  * that they can be tested with a mocked runtime: who may send requests, and where the scripts are injected.
  */
 
-import { fillPage, probeFrame, probeOrigin, type FillResult, type FrameProbe } from '../page/inject';
+import { fillPage, probeFrame, probeOrigin, topHasSandboxedFrames, type FillResult, type FrameProbe }
+  from '../page/inject';
 import { parseInlineRequest, parseRequest, type InlineOpenAnswer, type InlineOpenRequest, type Request,
   type Response } from '../shared/messages';
 import type { InjectTarget, Injector, ProbedFrame } from './controller';
@@ -170,14 +171,16 @@ function isFrameProbe(value: unknown): value is FrameProbe {
   }
   const v = value as Record<string, unknown>;
   return typeof v.origin === 'string' && typeof v.top === 'boolean' && typeof v.own === 'boolean'
-    && typeof v.focused === 'boolean' && typeof v.login === 'boolean';
+    && typeof v.focused === 'boolean' && typeof v.login === 'boolean' && typeof v.child === 'boolean'
+    && typeof v.v2 === 'boolean';
 }
 
 /**
  * Probe and fill. Chrome addresses the fill to exactly the probed document (`documentIds`); a Chrome probe without
  * a documentId is treated as a page that cannot be filled, never as frame 0. Firefox has no documentId and uses
  * the probed frame id, with the fill's own `self.origin` check (concept 7.2). The fill tells the script whether it
- * must run in a frame or in the top document (concept 6.6): a frame id the browser gave, never one from a page.
+ * must run in the top document, a frame of the top page's origin or one of another origin (concept 6.6), from the
+ * frame id the browser gave and the origins the background compared, never from a page.
  */
 export function injector(scripting: Scripting, target: 'chrome' | 'firefox'): Injector {
   const targetOf = (t: InjectTarget): { tabId: number; frameIds?: number[]; documentIds?: string[] } => {
@@ -219,9 +222,16 @@ export function injector(scripting: Scripting, target: 'chrome' | 'firefox'): In
       }
       return frames;
     },
+    async topSandboxed(t) {
+      const [result] = await scripting.executeScript({ target: targetOf(t), world: 'ISOLATED',
+        func: topHasSandboxedFrames });
+      // only a clear "no" from the top document itself; anything else counts as sandboxed
+      return !(result !== undefined && result.frameId === 0 && result.result === false);
+    },
     async fill(t, expectedOrigin, mode, write, first, second, values = {}, expected = []) {
       const [result] = await scripting.executeScript({ target: targetOf(t), world: 'ISOLATED',
-        func: fillPage, args: [expectedOrigin, mode, write, first, second, values, expected, t.frameId !== 0] });
+        func: fillPage, args: [expectedOrigin, mode, write, first, second, values, expected,
+          t.frameId === 0 ? false : t.crossOrigin === true ? 'cross' : 'same'] });
       const value: unknown = result?.result;
       return isFillResult(value) ? value : null;
     },
