@@ -95,6 +95,8 @@ describe('view', () => {
   it('walks the states: no host, not running, locked, unpaired, revoked, ready', async () => {
     app.connectError = 'Specified native messaging host not found.';
     expect(await view()).toEqual({ kind: 'no-host' });
+    app.connectError = 'Native host has exited.';
+    expect(await view()).toEqual({ kind: 'host-failed' });
     app.connectError = null;
     expect(await view()).toEqual({ kind: 'not-running' });
     app.addInstance(A, 'LOCKED');

@@ -216,7 +216,16 @@
     "message": "Die Verbindung zu Hatchlock wurde beendet."
   },
   "view_hostFailedDetail": {
-    "message": "Hatchlock muss an einem Ort installiert sein, den nur Sie ändern können. Führen Sie «Browser einrichten» in Hatchlock erneut aus."
+    "message": "Die Browser-Verbindung von Hatchlock wurde beendet, bevor sie antwortete. Mögliche Ursachen:"
+  },
+  "view_hostFailedRetry": {
+    "message": "Ein einmaliger Fehler: Öffnen Sie dieses Popup erneut."
+  },
+  "view_hostFailedJava": {
+    "message": "Für den Browser sind Java-Optionsvariablen wie _JAVA_OPTIONS oder JAVA_TOOL_OPTIONS gesetzt: Entfernen Sie diese und starten Sie den Browser neu."
+  },
+  "view_hostFailedSetup": {
+    "message": "Hatchlock wurde verschoben oder ist an einem Ort installiert, den andere ändern können: Öffnen Sie in Hatchlock Einstellungen, Browser, «Browser einrichten»."
   },
   "view_notRunning": {
     "message": "Hatchlock läuft nicht."

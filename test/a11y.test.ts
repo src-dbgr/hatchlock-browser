@@ -119,6 +119,7 @@ const POPUP_STATES: readonly [string, View][] = [
   ['not running', { kind: 'not-running' }],
   ['locked', { kind: 'locked' }],
   ['no host', { kind: 'no-host' }],
+  ['host failed', { kind: 'host-failed' }],
   ['unpaired', { kind: 'unpaired' }],
   ['pairing', { kind: 'pairing', expires: 'x', attemptsLeft: 3 }],
   ['revoked', { kind: 'revoked' }],

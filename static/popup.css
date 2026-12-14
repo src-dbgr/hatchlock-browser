@@ -192,3 +192,16 @@ footer {
 .countdown {
   font-variant-numeric: tabular-nums;
 }
+
+/* a short list of hints under a message (the connection stopped) */
+ul.hints {
+  list-style: disc;
+  padding-left: 1.25em;
+  margin: 0 0 8px;
+}
+
+ul.hints li {
+  border-top: none;
+  padding: 2px 0;
+  display: list-item;
+}
