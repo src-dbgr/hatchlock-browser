@@ -68,6 +68,8 @@ describe('popup requests', () => {
     expect(parseRequest({ type: 'fill', instance: 'a', ref: 'b', confirmed: true, extra: 1 }))
       .toEqual({ type: 'fill', instance: 'a', ref: 'b', confirmed: true });
     expect(parseRequest({ type: 'secret' })).toBeNull();
+    // the frame's tab carries no address: the background opens the one its view kept
+    expect(parseRequest({ type: 'open-frame-tab', url: 'https://evil.example/' })).toEqual({ type: 'open-frame-tab' });
     expect(parseRequest('view')).toBeNull();
     expect(parseRequest(null)).toBeNull();
     expect(parseRequest({ type: 'save', instance: 'a' })).toEqual({ type: 'save', instance: 'a' });

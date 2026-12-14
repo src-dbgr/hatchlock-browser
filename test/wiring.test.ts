@@ -251,7 +251,7 @@ describe('the injection target (L3)', () => {
 
 describe('the frames (concept 6.6)', () => {
   const probe = (origin: string, top = false) => ({ origin, top, own: true, focused: false, login: true,
-    child: !top });
+    child: !top, address: `${origin}/login` });
 
   function scripting(results: { frameId: number; documentId?: string; result?: unknown }[]):
     Scripting & { calls: { target: unknown; args?: unknown[] }[] } {
@@ -283,6 +283,19 @@ describe('the frames (concept 6.6)', () => {
       [{ tabId: 5, frameId: 0, documentId: 'doc-top' }, 'https://shop.example'],
       [{ tabId: 5, frameId: 3, documentId: 'doc-idp' }, 'https://login.idp.example'],
     ]);
+  });
+
+  it('takes a frame\'s address only as null or a string of bounded length (else the answer describes no frame)', async () => {
+    const s = scripting([
+      { frameId: 0, documentId: 'doc-top', result: { ...probe('https://shop.example', true), address: null } },
+      { frameId: 3, documentId: 'doc-3', result: { ...probe('https://login.idp.example'), address: 42 } },
+      { frameId: 4, documentId: 'doc-4', result: { ...probe('https://login.idp.example'),
+        address: `https://login.idp.example/${'a'.repeat(2048)}` } },
+      { frameId: 5, documentId: 'doc-5', result: { ...probe('https://login.idp.example'), address: undefined } },
+      { frameId: 6, documentId: 'doc-6', result: probe('https://login.idp.example') },
+    ]);
+    const frames = await injector(s, 'chrome').frames!(5);
+    expect(frames.map((f) => [f.target.frameId, f.address])).toEqual([[0, null], [6, 'https://login.idp.example/login']]);
   });
 
   it('firefox: frames by their frame id', async () => {

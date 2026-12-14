@@ -36,7 +36,8 @@ export const PICK_LOOKALIKE = 'PICK_LOOKALIKE';
 export const FRAME_REFUSED = 'FRAME_REFUSED';
 
 /** Why the page's login frame is not offered (concept 6.6). */
-export type FrameRefusal = { readonly reason: 'sandboxed' } | { readonly reason: 'other-site'; readonly host: string };
+export type FrameRefusal = { readonly reason: 'sandboxed' }
+  | { readonly reason: 'other-site'; readonly origin: string; readonly openable?: true };
 
 export interface TabInfo {
   readonly active: boolean;
@@ -45,6 +46,9 @@ export interface TabInfo {
 
 export interface TabsApi {
   get(tabId: number): Promise<TabInfo>;
+  /** Opens a tab (`tabs.create`, which needs no permission); without it no frame is offered for a tab of its own. */
+  create?(properties: { readonly url: string; readonly openerTabId: number; readonly active: boolean }):
+    Promise<unknown>;
 }
 
 /**
@@ -88,6 +92,8 @@ interface Current {
   readonly formParts: { readonly card: readonly string[]; readonly identity: readonly string[] };
   /** A vault said that the page imitates a saved site (strong): nothing is offered there, not even a picker. */
   readonly imitation: boolean;
+  /** The address of the login frame of another site (`frameTabUrl`) the popup offers to open in a tab of its own. */
+  readonly frameTab: string | null;
 }
 
 const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -129,6 +135,30 @@ function key(instance: string, ref: string): string {
 export function frameFillable(frame: ProbedFrame): boolean {
   return frame.target.frameId !== 0 && !frame.top && frame.child && frame.own && frame.origin !== 'null'
     && pageOf(frame.origin)?.origin === frame.origin;
+}
+
+/**
+ * The address a login frame of another site may be opened at in a tab of its own, or null: only an http or https
+ * address of exactly the frame's origin as the browser enforces it (`self.origin`, never an opaque one), without
+ * credentials, query and fragment (which may carry tokens or state); only its origin and path are kept. Never for
+ * about:, data:, blob:, javascript: or any other address. The probe ran in the frame's isolated world and already
+ * stripped it; this checks it again, since a compromised renderer could report anything.
+ */
+export function frameTabUrl(address: string | null, origin: string): string | null {
+  if (address === null || origin === 'null' || pageOf(origin)?.origin !== origin) {
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.origin !== origin || url.username !== ''
+    || url.password !== '') {
+    return null;
+  }
+  return url.origin + url.pathname;
 }
 
 /**
@@ -257,6 +287,8 @@ export class Controller {
         return { outcome: await this.openHealth(request.instance, request.ref) };
       case 'fill-item':
         return { outcome: await this.fillItem(request.instance, request.ref, request.confirmed) };
+      case 'open-frame-tab':
+        return { outcome: await this.openFrameTab() };
     }
   }
 
@@ -378,7 +410,7 @@ export class Controller {
         items.set(key(item.instance, item.ref), item);
       }
     }
-    this.current = { tabId, page, target, top, candidates, items, formParts, imitation };
+    this.current = { tabId, page, target, top, candidates, items, formParts, imitation, frameTab: login.frameTab };
     const codeOffer = await this.codeOffer(this.current);
     const anyItems = items.size > 0;
     return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem,
@@ -393,24 +425,57 @@ export class Controller {
    * named, never offered.
    */
   private async loginFrame(tabId: number, top: InjectTarget, topPage: PageInfo): Promise<{
-    frame: ProbedFrame | null; refused: FrameRefusal | null; }> {
+    frame: ProbedFrame | null; refused: FrameRefusal | null; frameTab: string | null; }> {
+    const none = { frame: null, refused: null, frameTab: null };
     if (this.injector.frames === undefined) {
-      return { frame: null, refused: null };
+      return none;
     }
     let frames: readonly ProbedFrame[];
     try {
       frames = await this.injector.frames(tabId);
     } catch {
-      return { frame: null, refused: null };
+      return none;
     }
     const chosen = chooseFrame(top, topPage.origin, frames);
     if (chosen.frame === null) {
-      return { frame: null, refused: chosen.refused ? { reason: 'sandboxed' } : null };
+      return { ...none, refused: chosen.refused ? { reason: 'sandboxed' } : null };
     }
     if (chosen.frame.origin !== topPage.origin) {
-      return { frame: null, refused: { reason: 'other-site', host: pageOf(chosen.frame.origin)!.host } };
+      // named, never filled; it may be opened in a tab of its own (on the user's click), where it is the top page
+      const frameTab = this.tabs.create === undefined ? null
+        : frameTabUrl(chosen.frame.address, chosen.frame.origin);
+      const origin = chosen.frame.origin; // checked by chooseFrame (frameFillable): an http or https origin
+      return { frame: null, frameTab, refused: frameTab === null ? { reason: 'other-site', origin }
+        : { reason: 'other-site', origin, openable: true } };
     }
-    return { frame: chosen.frame, refused: null };
+    return { ...none, frame: chosen.frame };
+  }
+
+  /**
+   * *Open <host> in a new tab*: the login frame of another site the last view named, at the address the view kept
+   * (`frameTabUrl`; the popup sends none), next to its tab, only while that tab still shows the same top page.
+   */
+  private async openFrameTab(): Promise<Outcome> {
+    const current = this.current;
+    const tabs = this.tabs;
+    if (current === null || current.frameTab === null || tabs.create === undefined) {
+      return { kind: 'failed', code: 'NOT_FOUND' };
+    }
+    let tab: TabInfo;
+    try {
+      tab = await this.tabs.get(current.tabId);
+    } catch {
+      return { kind: 'failed', code: 'PAGE_CHANGED' };
+    }
+    if (!tab.active || pageOf(tab.url)?.origin !== current.top.origin) {
+      return { kind: 'failed', code: 'PAGE_CHANGED' };
+    }
+    try {
+      await tabs.create({ url: current.frameTab, openerTabId: current.tabId, active: true });
+    } catch {
+      return { kind: 'failed', code: 'TAB_NOT_OPENED' };
+    }
+    return { kind: 'done', what: 'tab-opened' };
   }
 
   /** Never a frame of another origin than the top page, whatever led here (concept 6.6). */

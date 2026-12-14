@@ -72,6 +72,9 @@
   "err_frameRefused": {
     "message": "This frame is of another site, sandboxed or has no address of its own. Nothing was filled."
   },
+  "err_tabNotOpened": {
+    "message": "The new tab could not be opened."
+  },
   "err_notFound": {
     "message": "This login changed in Hatchlock. Open Hatchlock again."
   },
@@ -199,6 +202,9 @@
   "notice_opened": {
     "message": "Hatchlock opened its window in your browser."
   },
+  "notice_frameTabOpened": {
+    "message": "Opened in a new tab. Fill the login there."
+  },
   "notice_disconnected": {
     "message": "This browser is disconnected from Hatchlock."
   },
@@ -269,7 +275,15 @@
     "message": "This page is not encrypted (http). Only logins saved for http are offered."
   },
   "ready_frameOtherSite": {
-    "message": "The login form is in a frame of $HOST$. Hatchlock fills logins only on the page itself or in frames of the same site. Open $HOST$ directly to fill it.",
+    "message": "This page embeds a login form of $HOST$. Hatchlock fills only on the page itself or in frames of the same site.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "ready_frameOpenTab": {
+    "message": "Open $HOST$ in a new tab",
     "placeholders": {
       "host": {
         "content": "$1"

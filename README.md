@@ -97,13 +97,19 @@ section "Browser bridge" (the protocol).
     of its own, and exactly one frame has the focused field (else exactly one frame has a password field), and
     that frame has **the top page's own origin** and is a direct child of it, the popup offers that origin's logins
     and Fill, the code, copies, Save and Generate act on that frame's document. **A login form in a frame of
-    another site** (an identity provider's sign-in embedded in a shop) is named, never filled: "The login form is
-    in a frame of `login.idp.example` … Open `login.idp.example` directly to fill it." The reason: a page can put
+    another site** (an identity provider's sign-in embedded in a shop) is named, never filled: "This page embeds a
+    login form of `login.idp.example`. Hatchlock fills only on the page itself or in frames of the same site." The
+    reason: a page can put
     a frame of another site into a sandbox that keeps that site's origin (an `<iframe sandbox>` whose attribute it
     removes after loading, or its own CSP `sandbox`, which the frame inherits), which switches off that site's own
     defences and which neither the frame nor the extension can see. Sandboxed frames, opaque origins, frames nested
     in other frames and frames without an address of their own (`about:srcdoc`, `about:blank`, `data:`, `blob:`)
-    are never filled either; the popup says so.
+    are never filled either; the popup says so. For a frame of another site with an `http` or `https` address of
+    its own, the notice offers *Open `<host>` in a new tab* (popup and side panel; the host set off in monospace, the
+    whole origin such as `http://bank.example:8443` when the scheme is `http` or the port is not the default, a
+    punycode host also in its Unicode form; the button waits like *Fill* before it takes a click): your click opens that frame's page in a new tab next to the page, where it is the top
+    page and fills as usual (its own lookup, with the usual lookalike checks). Only the frame's origin and path are
+    opened, never its query or fragment; see *Frames* under *Security notes*.
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
 * **Side panel** (Chrome, Edge: the side panel; Firefox: the sidebar): the popup's content in a larger window that
@@ -233,7 +239,21 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   of the parent's origin), with no `sandbox` attribute on it and its own address. At the click the tab must
   still show the top page's origin, and the fill goes into exactly the probed frame document (Chrome: its
   `documentId`, so a frame that navigated is gone; Firefox: the frame id, and the script checks `self.origin`).
-  **Limits:** frames of another site are not filled at all, since their sandbox flags cannot be verified. In
+  **Limits:** frames of another site are not filled at all, since their sandbox flags cannot be verified.
+  *Open `<host>` in a new tab* instead opens such a frame's page as a top page, only on your click
+  (`tabs.create` with the page's tab as opener; it needs no permission, and the manifest has none for it). The
+  address comes from the frame's own document as the probe sees it in the extension's isolated world (the page
+  cannot rewrite it, only navigate the frame within its origin), and the background checks it again: only
+  `http`/`https`, exactly the origin the browser enforces for that frame (`self.origin`; never an opaque one, never
+  `about:`, `data:`, `blob:`, `javascript:` or any other scheme), no user name or password, and only origin and
+  path are kept. Query and fragment are dropped because an embedded sign-in often carries one-time state there
+  (OAuth `state`, `code`, nonces, session hints) that should not be replayed in a second tab or land in its
+  history; the frame's page without them is the sign-in page the site expects to be opened directly. A site that
+  needs its query to show the form then shows its own start page, which is the same as typing the host. The
+  address never goes to the popup (it sends only `open-frame-tab`) or to the app, and the click acts only while
+  the tab still shows the same top page. The probe reaches a frame of another site only where the browser lets
+  the extension in (in Chrome, `activeTab` does not cover cross-origin frames, so in practice only while the host
+  permissions of the menu inside the page are granted); otherwise the frame is not seen and nothing is offered. In
   Firefox, frame ids survive a navigation, so a frame that navigates to another page of the same origin between
   the lookup and the fill is filled there (the same origin's logins, as for the top document).
 * **Field checks:** every target must be an enabled, writable input, connected, fully inside the

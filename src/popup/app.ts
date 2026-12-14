@@ -6,7 +6,8 @@
  */
 
 import { t, type MessageKey } from '../shared/i18n';
-import { displayHost } from '../shared/idn';
+import { displayHost, unicodeHost } from '../shared/idn';
+import { pageOf } from '../shared/origin';
 import {
   GENERATE_DEFAULTS, GENERATE_LIMITS, MAX_USERNAME, type CandidateView, type CodeAfterFill, type CodeOffer,
   type CopyWhat, type GenerateOptions, type HealthFlag, type ItemView, needsSecondClick, PLAIN_HTTP_PARTS,
@@ -77,6 +78,7 @@ const CODE_TEXT: Readonly<Record<string, MessageKey>> = {
   PAGE_CHANGED: 'err_pageChanged',
   NOT_TOP: 'err_pageChanged',
   FRAME_REFUSED: 'err_frameRefused',
+  TAB_NOT_OPENED: 'err_tabNotOpened',
   NOT_FOUND: 'err_notFound',
   NO_PASSWORD: 'err_noPassword',
   NO_TOTP: 'err_noTotp',
@@ -126,6 +128,37 @@ const PART_TEXT: Readonly<Record<string, MessageKey>> = {
   'address-level2': 'part_address', 'postal-code': 'part_address', 'country-name': 'part_address',
   bday: 'part_birthDate', 'bday-day': 'part_birthDate', 'bday-month': 'part_birthDate', 'bday-year': 'part_birthDate',
 };
+
+/**
+ * Where a frame of another site would take the user: its host, and the whole origin (scheme and port) when the
+ * scheme is http or the port is not the default; a punycode host also in its Unicode form, the ASCII form in
+ * parentheses.
+ */
+export function frameSiteText(origin: string): string {
+  const site = pageOf(origin);
+  if (site === null) {
+    return origin;
+  }
+  const plain = site.scheme === 'https' && site.port === 443;
+  const port = site.port === (site.scheme === 'https' ? 443 : 80) ? '' : `:${site.port}`;
+  const ascii = plain ? site.host : `${site.scheme}://${site.host}${port}`;
+  const unicode = unicodeHost(site.host);
+  return unicode === site.host ? ascii
+    : `${plain ? unicode : `${site.scheme}://${unicode}${port}`} (${ascii})`;
+}
+
+/** Puts a text with one host into `node`, the host in its own `.host` element (monospace), the rest as text. */
+function withHost<T extends HTMLElement>(node: T, text: (host: string) => string, host: string): T {
+  const MARK = '\uE000';
+  const [before, after] = text(MARK).split(MARK);
+  node.replaceChildren();
+  if (after === undefined) {
+    node.textContent = text(host);
+    return node;
+  }
+  node.append(before ?? '', el('span', host, 'host'), after);
+  return node;
+}
 
 /** A page's host as the popup shows it, with its port if that is not the scheme's default. */
 function hostWithPort(page: PageInfo): string {
@@ -473,6 +506,9 @@ export class Popup {
       && outcome.kind !== 'disconnected-locally')) {
       return; // a failure, a proposal or a form belongs to the earlier page: dropped
     }
+    if (outcome.kind === 'done' && outcome.what === 'tab-opened') {
+      return; // the new tab is the one shown now: nothing to say about the earlier page
+    }
     this.setNotice({ text: t(outcome.kind === 'copied' ? 'notice_copiedPrevious' : 'notice_donePrevious'),
       action: null, urgent: false });
     if (this.view !== null) {
@@ -515,6 +551,8 @@ export class Popup {
             return info('notice_picking');
           case 'health-shown':
             return info('notice_healthShown');
+          case 'tab-opened':
+            return info('notice_frameTabOpened');
           default:
             return null;
         }
@@ -913,9 +951,21 @@ export class Popup {
       root.append(el('p', t('ready_http'), 'warning'));
     }
     // a login form in a frame that is not filled (concept 6.6): said, nothing offered for it
-    if (view.frameRefused !== undefined) {
-      root.append(el('p', view.frameRefused.reason === 'other-site'
-        ? t('ready_frameOtherSite', { host: displayHost(view.frameRefused.host) }) : t('ready_frameRefused'), 'notice'));
+    if (view.frameRefused?.reason === 'other-site') {
+      // the frame's site in full (Unicode and punycode; scheme and port unless https on its default port), set off
+      // as a host, the same in the text and on the button that opens it
+      const site = frameSiteText(view.frameRefused.origin);
+      const box = el('div', undefined, 'notice');
+      box.append(withHost(el('p'), (host) => t('ready_frameOtherSite', { host }), site));
+      if (view.frameRefused.openable === true) {
+        // guarded like Fill: a page that opens Hatchlock just before a click must not have it land here
+        box.append(withHost(this.guardedButton(t('ready_frameOpenTab', { host: site }),
+          () => void this.run({ type: 'open-frame-tab' }), 'secondary', 'frame-open-tab'),
+        (host) => t('ready_frameOpenTab', { host }), site));
+      }
+      root.append(box);
+    } else if (view.frameRefused !== undefined) {
+      root.append(el('p', t('ready_frameRefused'), 'notice'));
     }
     if (view.codeOffer !== undefined) {
       this.codeOffer(root, view.codeOffer, view.vaults);

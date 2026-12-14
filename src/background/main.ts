@@ -59,7 +59,9 @@ api.tabs.onUpdated.addListener((tabId, change) => {
   }
 });
 // one controller per UI (toolbar popup, options page, each extension window): a Fill acts on the tab that UI viewed
-const controllers = perUi(() => new Controller(bridge, { get: (tabId) => api.tabs.get(tabId) }, inject, name,
+// tabs.create needs no permission: only *Open <host> in a new tab* uses it, for a login frame of another site
+const controllers = perUi(() => new Controller(bridge, { get: (tabId) => api.tabs.get(tabId),
+  create: (properties) => api.tabs.create({ ...properties }) }, inject, name,
   () => loadSettings(api.storage.local), recent));
 
 // ------------------------------------------------------------------ the inline menu (concept 7.4)

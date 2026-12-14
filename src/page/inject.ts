@@ -34,6 +34,12 @@ export interface FrameProbe {
    * Only such a frame is filled: deeper down, a sandbox an intermediate frame set is invisible.
    */
   readonly child: boolean;
+  /**
+   * Only for a document of its own (`own`): its address as `origin + path`, without query, fragment and credentials
+   * (they may carry tokens or state), so that the popup can offer to open a login frame of another site in a tab of
+   * its own. Null otherwise. The background checks it again (`frameTabUrl`) and never shows it to the page.
+   */
+  readonly address: string | null;
 }
 
 /**
@@ -54,11 +60,15 @@ export function probeFrame(): FrameProbe {
   const origin = self.origin;
   const top = globalThis.top === globalThis.self;
   let own: boolean;
+  let address: string | null = null;
   try {
     const url = new URL(String(getterOf(D, 'URL')?.call(document)));
     const owner = (globalThis as { frameElement?: Element | null }).frameElement ?? null;
     own = origin !== 'null' && (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === origin
       && (owner === null || !Element.prototype.hasAttribute.call(owner, 'sandbox'));
+    if (own) {
+      address = url.origin + url.pathname;
+    }
   } catch {
     own = false;
   }
@@ -73,7 +83,7 @@ export function probeFrame(): FrameProbe {
   const inputs = Array.from(D.querySelectorAll.call(document, 'input') as NodeListOf<HTMLInputElement>);
   const login = inputs.some((el) => typeOfInput(el) === 'password');
   const child = !top && globalThis.parent === globalThis.top;
-  return { origin, top, own, focused, login, child };
+  return { origin, top, own, focused, login, child, address };
 }
 
 /**
