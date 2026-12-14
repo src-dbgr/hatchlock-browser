@@ -189,6 +189,8 @@ export class Controller {
       case 'view':
         this.lastTabId = request.tabId;
         return { view: await this.view(request.tabId) };
+      case 'panel-handoff':
+        return {}; // the background's routing records it (background/panel.ts); nothing for the controller
       case 'start':
         return this.withView(this.act(async () => {
           await this.bridge.start();
@@ -245,6 +247,18 @@ export class Controller {
       case 'fill-item':
         return { outcome: await this.fillItem(request.instance, request.ref, request.confirmed) };
     }
+  }
+
+  /** The page of the last view (its tab and top-level origin), if it showed one: for the popup's panel hand-off. */
+  shown(): { readonly tabId: number; readonly origin: string } | null {
+    return this.current === null ? null : { tabId: this.current.tabId, origin: this.current.top.origin };
+  }
+
+  /** Forgets the last view (the side panel shows another page without asking for it): no click acts on it. */
+  forgetView(): void {
+    this.current = null;
+    this.lastTabId = null;
+    this.proposal = null;
   }
 
   private async act(action: () => Promise<'started' | 'opened' | null>): Promise<Outcome | null> {

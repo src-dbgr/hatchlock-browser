@@ -8,7 +8,9 @@
  * open across tab switches therefore reaches a tab only if the user invoked Hatchlock on it (the grant lasts until
  * that tab loads a page of another site, in Firefox until it loads any other document) or granted the optional
  * host permissions of the inline menu. Otherwise the browser withholds the tab's URL and the background answers
- * `no-grant` without probing the page; the panel says how to grant it.
+ * `no-grant` without probing the page or sending its address to the app; the panel says how to grant it. Under the
+ * host permissions the panel asks first (`ask`, *Show logins for <host>*; background/panel.ts), so it does not probe
+ * every page the user visits or send every origin to the app.
  */
 
 /** A random name for this panel (16 bytes, base64url): keeps the views of panels in different windows apart. */
@@ -67,16 +69,18 @@ export interface PanelApis {
 /**
  * *Open in side panel* of the toolbar popup, where the browser has the API: the call is made at once in the click's
  * handler (both browsers accept it only during a user action), then the popup closes. The popup's click granted
- * `activeTab` for its tab, so the panel can show that tab's logins right away.
+ * `activeTab` for its tab; `handoff` tells the background, before the panel exists, that the panel may show the
+ * page the popup shows without asking first (background/panel.ts).
  */
 export function panelOpener(target: 'chrome' | 'firefox', api: PanelApis, windowId: number | undefined,
-  close: () => void): (() => void) | undefined {
+  handoff: () => void, close: () => void): (() => void) | undefined {
   if (target === 'chrome') {
     const sidePanel = api.sidePanel;
     if (typeof sidePanel?.open !== 'function' || windowId === undefined) {
       return undefined;
     }
     return () => {
+      handoff();
       sidePanel.open!({ windowId }).then(close, () => undefined);
     };
   }
@@ -85,6 +89,7 @@ export function panelOpener(target: 'chrome' | 'firefox', api: PanelApis, window
     return undefined;
   }
   return () => {
+    handoff();
     sidebar.open!().then(close, () => undefined);
   };
 }

@@ -156,6 +156,131 @@ describe('the side panel\'s UI (the popup in panel mode)', () => {
     expect(screen.queryByText(/page changed/i)).toBeNull();
   });
 
+  it('asks first where the background says so: only the click asks for the page, and keeps asking for it', async () => {
+    answer = async (request) => ({ view: request.type === 'view' && request.show === true
+      ? ready('example.com', [candidate('r1', 'Example')]) : { kind: 'ask', page: page('example.com') } });
+    const panel = make();
+    await panel.start();
+    expect(screen.getByText(/It looks up logins for example\.com only when you ask/)).toBeTruthy();
+    expect(screen.queryByText('Example')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show logins for example.com' }));
+    await screen.findByText('Example');
+    // a reload of the same page (after a lock, Check again …) does not ask again
+    await panel.reload();
+    expect(requests).toEqual([{ type: 'view', tabId: 3 }, { type: 'view', tabId: 3, show: true },
+      { type: 'view', tabId: 3, show: true }]);
+    // another tab or page: back to the button
+    await panel.show(9);
+    expect(requests.at(-1)).toEqual({ type: 'view', tabId: 9 });
+    expect(screen.getByRole('button', { name: 'Show logins for example.com' })).toBeTruthy();
+    await panel.show(null);
+    await panel.show(9);
+    expect(requests.at(-1)).toEqual({ type: 'view', tabId: 9 });
+  });
+
+  it('a page the background let through is not asked for again on a reload', async () => {
+    answer = async () => ({ view: ready('example.com', [candidate('r1', 'Example')]) });
+    const panel = make();
+    await panel.start();
+    await panel.reload();
+    expect(requests).toEqual([{ type: 'view', tabId: 3 }, { type: 'view', tabId: 3, show: true }]);
+  });
+
+  it('the toolbar popup never sends show', async () => {
+    answer = async () => ({ view: ready('example.com', [candidate('r1', 'Example')]) });
+    const popup = make({ panel: false });
+    await popup.start();
+    await popup.reload();
+    expect(requests).toEqual([{ type: 'view', tabId: 3 }, { type: 'view', tabId: 3 }]);
+  });
+
+  for (const [name, outcome, text] of [
+    ['a fill', { kind: 'done', what: 'filled' }, 'Done on the previous page.'],
+    ['a save', { kind: 'done', what: 'created' }, 'Done on the previous page.'],
+    ['a copy', { kind: 'copied', what: 'password' }, 'Copied on the previous page — cleared in 20 s.'],
+  ] as const) {
+    it(`${name} that finishes after a tab switch: a short notice, nothing of the earlier page`, async () => {
+      answer = async () => ({ view: ready('example.com', [candidate('r1', 'Example')]) });
+      const panel = make();
+      await panel.start();
+      let release!: () => void;
+      answer = async (request) => {
+        if (request.type === 'fill') {
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          return { outcome, view: ready('example.com', [candidate('r1', 'Example')]) };
+        }
+        return { view: ready('other.example', [candidate('r2', 'Other')]) };
+      };
+      fireEvent.click(screen.getByRole('button', { name: /^Fill/ }));
+      await panel.show(9);
+      release();
+      await screen.findByText(text);
+      expect(screen.getByText('Other')).toBeTruthy();
+      expect(screen.queryByText('Example')).toBeNull();
+      expect(close).not.toHaveBeenCalled();
+    });
+  }
+
+  it('a late notice waits for the next view while the panel shows none', async () => {
+    answer = async () => ({ view: ready('example.com', [candidate('r1', 'Example')]) });
+    const panel = make();
+    await panel.start();
+    let release!: () => void;
+    answer = async () => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return { outcome: { kind: 'done', what: 'filled' } };
+    };
+    fireEvent.click(screen.getByRole('button', { name: /^Fill/ }));
+    await panel.show(null); // the page is loading
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText('Done on the previous page.')).toBeNull();
+    answer = async () => ({ view: ready('example.com', [candidate('r3', 'Again')]) });
+    await panel.reload();
+    expect(screen.getByText('Done on the previous page.')).toBeTruthy();
+  });
+
+  it('after a tab switch the action guard waits again before Fill takes clicks', async () => {
+    let now = 0;
+    const timers: { at: number; fn: () => void }[] = [];
+    answer = async (request) => ({ view: request.type === 'view' && request.tabId === 9
+      ? ready('other.example', [candidate('r2', 'Other')]) : ready('example.com', [candidate('r1', 'Example')]) });
+    document.body.innerHTML = '<main id="app"></main>';
+    const panel = new Popup({ root: document.getElementById('app')!, tabId: 3, close, openSettings: () => undefined,
+      guard: { delayMs: 600, now: () => now, focused: () => true,
+        later: (fn, ms) => {
+          timers.push({ at: now + ms, fn });
+        },
+        watchFocus: () => undefined, watchInput: () => undefined },
+      send: async (request) => {
+        requests.push(request);
+        return answer(request);
+      },
+      panel: true });
+    const advance = (ms: number) => {
+      now += ms;
+      for (const timer of timers.splice(0).filter((x) => x.at <= now)) {
+        timer.fn();
+      }
+    };
+    await panel.start();
+    const fill = () => screen.getByRole('button', { name: /^Fill/ });
+    expect(fill().getAttribute('aria-disabled')).toBe('true');
+    advance(600);
+    expect(fill().getAttribute('aria-disabled')).toBe('false');
+    await panel.show(9);
+    expect(screen.getByText('Other')).toBeTruthy();
+    expect(fill().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(fill());
+    expect(requests.filter((r) => r.type === 'fill')).toEqual([]);
+    advance(600);
+    expect(fill().getAttribute('aria-disabled')).toBe('false');
+  });
+
   it('only the toolbar popup offers Open in side panel', async () => {
     answer = async () => ({ view: { kind: 'locked' } });
     const openPanel = vi.fn();
@@ -231,34 +356,40 @@ describe('following the active tab of the panel\'s window', () => {
 });
 
 describe('opening the side panel from the popup', () => {
-  it('chrome: sidePanel.open for the popup\'s window, called at once, then the popup closes', async () => {
-    const open = vi.fn(async () => undefined);
-    const closed = vi.fn();
-    const opener = panelOpener('chrome', { sidePanel: { open } }, 4, closed);
-    opener!();
-    expect(open).toHaveBeenCalledWith({ windowId: 4 });
-    await Promise.resolve();
-    expect(closed).toHaveBeenCalled();
-  });
+  it('chrome: the hand-off first, then sidePanel.open for the popup\'s window at once, then the popup closes',
+    async () => {
+      const order: string[] = [];
+      const open = vi.fn(async () => {
+        order.push('open');
+      });
+      const closed = vi.fn();
+      const opener = panelOpener('chrome', { sidePanel: { open } }, 4, () => order.push('handoff'), closed);
+      opener!();
+      expect(open).toHaveBeenCalledWith({ windowId: 4 });
+      expect(order).toEqual(['handoff', 'open']);
+      await Promise.resolve();
+      expect(closed).toHaveBeenCalled();
+    });
 
   it('firefox: sidebarAction.open, called at once', () => {
     const open = vi.fn(async () => undefined);
-    panelOpener('firefox', { sidebarAction: { open } }, undefined, () => undefined)!();
+    panelOpener('firefox', { sidebarAction: { open } }, undefined, () => undefined, () => undefined)!();
     expect(open).toHaveBeenCalledTimes(1);
   });
 
   it('nothing to offer without the API (or without the popup\'s window in Chrome)', () => {
-    expect(panelOpener('chrome', {}, 4, () => undefined)).toBeUndefined();
-    expect(panelOpener('chrome', { sidePanel: { open: async () => undefined } }, undefined, () => undefined))
+    const none = () => undefined;
+    expect(panelOpener('chrome', {}, 4, none, none)).toBeUndefined();
+    expect(panelOpener('chrome', { sidePanel: { open: async () => undefined } }, undefined, none, none))
       .toBeUndefined();
-    expect(panelOpener('firefox', {}, 4, () => undefined)).toBeUndefined();
+    expect(panelOpener('firefox', {}, 4, none, none)).toBeUndefined();
   });
 
   it('the popup stays open if the browser refuses', async () => {
     const closed = vi.fn();
     panelOpener('chrome', { sidePanel: { open: async () => {
       throw new Error('no user gesture');
-    } } }, 4, closed)!();
+    } } }, 4, () => undefined, closed)!();
     await new Promise((r) => setTimeout(r, 0));
     expect(closed).not.toHaveBeenCalled();
   });

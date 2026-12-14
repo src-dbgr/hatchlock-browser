@@ -885,5 +885,27 @@
   },
   "panel_checkAgain": {
     "message": "Erneut prüfen"
+  },
+  "panel_ask": {
+    "message": "Hatchlock hat diese Seite nicht gelesen. Es sucht Logins für $HOST$ erst, wenn Sie danach fragen.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_showLogins": {
+    "message": "Logins für $HOST$ anzeigen",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "notice_donePrevious": {
+    "message": "Auf der vorherigen Seite erledigt."
+  },
+  "notice_copiedPrevious": {
+    "message": "Auf der vorherigen Seite kopiert — wird nach 20 s geleert."
   }
 }

@@ -201,6 +201,19 @@ describe('view', () => {
     expect(app.requests.filter((r) => r.type !== 'candidates')).toEqual([]);
   });
 
+  it('names the page it showed (for the popup\'s panel hand-off), and forgets it on request', async () => {
+    withLogins();
+    await pair();
+    expect(controller.shown()).toBeNull();
+    const [first] = await ready();
+    expect(controller.shown()).toEqual({ tabId: TAB, origin: 'https://example.com' });
+    controller.forgetView();
+    expect(controller.shown()).toBeNull();
+    expect((await controller.handle({ type: 'fill', instance: A, ref: first!.ref, confirmed: false })).outcome)
+      .toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    expect(injector.calls.filter((c) => c.write)).toEqual([]);
+  });
+
   it('shows the pairing while one is pending', async () => {
     app.addInstance(A, 'UNLOCKED');
     expect(await view()).toEqual({ kind: 'unpaired' });

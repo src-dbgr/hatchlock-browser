@@ -162,6 +162,11 @@ export type View =
   | { readonly kind: 'revoked' }
   | { readonly kind: 'rogue' }
   | { readonly kind: 'no-access' }
+  /**
+   * The side panel only: the page could be read through the inline menu's host permissions, not through a fresh
+   * user action on it, so nothing was probed and nothing went to the app; the panel offers *Show logins for <host>*.
+   */
+  | { readonly kind: 'ask'; readonly page: PageInfo }
   | {
     readonly kind: 'ready';
     readonly page: PageInfo | null;
@@ -187,7 +192,16 @@ export type View =
   | { readonly kind: 'error'; readonly code: string };
 
 export type Request =
-  | { readonly type: 'view'; readonly tabId: number }
+  /**
+   * `show`: the side panel's user asked for this page (*Show logins for <host>*), or already did for the page the
+   * panel shows; without it the panel's view of a page reached only through host permissions is `ask`.
+   */
+  | { readonly type: 'view'; readonly tabId: number; readonly show?: true }
+  /**
+   * The toolbar popup's *Open in side panel*: the page the popup shows (its tab and origin, as the popup's view
+   * found them under the grant of the popup's click) may be shown by the panel without asking first.
+   */
+  | { readonly type: 'panel-handoff' }
   | { readonly type: 'start' }
   | { readonly type: 'open-app' }
   | { readonly type: 'pair-begin' }
@@ -238,9 +252,9 @@ export interface Response {
   readonly outcome?: Outcome;
 }
 
-const TYPES = new Set(['view', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel', 'fill', 'fill-code',
-  'copy', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm', 'write-cancel',
-  'pick', 'open-health', 'fill-item']);
+const TYPES = new Set(['view', 'panel-handoff', 'start', 'open-app', 'pair-begin', 'pair-confirm', 'pair-cancel',
+  'fill', 'fill-code', 'copy', 'disconnect', 'forget', 'save', 'generate-prepare', 'generate', 'write-confirm',
+  'write-cancel', 'pick', 'open-health', 'fill-item']);
 
 const TOKEN = /^[A-Za-z0-9_-]{22}$/;
 /** The longest username the app saves (UTF-16 code units). */
@@ -278,7 +292,11 @@ export function parseRequest(value: unknown): Request | null {
   }
   switch (m.type) {
     case 'view':
-      return Number.isSafeInteger(m.tabId) ? { type: 'view', tabId: m.tabId as number } : null;
+      if (!Number.isSafeInteger(m.tabId) || (m.show !== undefined && m.show !== true)) {
+        return null;
+      }
+      return m.show === true ? { type: 'view', tabId: m.tabId as number, show: true }
+        : { type: 'view', tabId: m.tabId as number };
     case 'pair-confirm':
       return isString(m.code, 6) && /^\d{6}$/.test(m.code) ? { type: 'pair-confirm', code: m.code } : null;
     case 'fill':

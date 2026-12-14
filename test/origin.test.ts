@@ -55,6 +55,10 @@ describe('hosts for display', () => {
 describe('popup requests', () => {
   it('accepts only the known shapes', () => {
     expect(parseRequest({ type: 'view', tabId: 3 })).toEqual({ type: 'view', tabId: 3 });
+    expect(parseRequest({ type: 'view', tabId: 3, show: true })).toEqual({ type: 'view', tabId: 3, show: true });
+    expect(parseRequest({ type: 'view', tabId: 3, show: false })).toBeNull();
+    expect(parseRequest({ type: 'view', tabId: 3, show: 'yes' })).toBeNull();
+    expect(parseRequest({ type: 'panel-handoff', tabId: 3 })).toEqual({ type: 'panel-handoff' });
     expect(parseRequest({ type: 'pair-confirm', code: '123456' })).toEqual({ type: 'pair-confirm', code: '123456' });
     expect(parseRequest({ type: 'pair-confirm', code: '12345a' })).toBeNull();
     expect(parseRequest({ type: 'fill', instance: 'a', ref: 'b' })).toBeNull();

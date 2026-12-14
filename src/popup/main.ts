@@ -44,8 +44,8 @@ async function main(): Promise<void> {
     const popup = new Popup({
       root,
       tabId: first ?? -1,
-      send: (request: Request) => api.runtime.sendMessage<{ panel: string; request: Request }, Response>(
-        { panel: token, request }),
+      send: (request: Request) => api.runtime.sendMessage<{ panel: string; window: number; request: Request },
+        Response>({ panel: token, window: windowId, request }),
       close: () => undefined,
       guard,
       openSettings: () => {
@@ -70,10 +70,11 @@ async function main(): Promise<void> {
     activeWindow = tab?.windowId;
     return tab?.id;
   });
+  const send = (request: Request): Promise<Response> => api.runtime.sendMessage<Request, Response>(request);
   const popup = new Popup({
     root,
     tabId,
-    send: (request: Request) => api.runtime.sendMessage<Request, Response>(request),
+    send,
     close: () => window.close(),
     guard,
     openSettings: () => {
@@ -81,7 +82,9 @@ async function main(): Promise<void> {
     },
     // only the toolbar popup offers the side panel, not the inline menu's window
     openPanel: new URLSearchParams(search).has('tab') ? undefined
-      : panelOpener(TARGET, api, activeWindow, () => window.close()),
+      : panelOpener(TARGET, api, activeWindow, () => {
+        void send({ type: 'panel-handoff' }).catch(() => undefined);
+      }, () => window.close()),
   });
   await popup.start();
 }

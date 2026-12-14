@@ -110,10 +110,14 @@ section "Browser bridge" (the protocol).
   stays open: the same status, logins of the active page and buttons, with the same checks. Open it with *Open in
   side panel* in the popup (or from the browser's side panel or sidebar menu). It follows the active tab of its
   window: on a tab switch or when the page starts loading, what it showed goes at once, and it asks again for the
-  page then shown. After *Fill* it stays open and says "Login filled." It reads a page only where the browser lets the
-  extension read it, which needs your click on the Hatchlock button (or its shortcut) on that page: opening or
-  clicking in the panel grants nothing (see *Side panel* under *Security notes*). Otherwise it says so and offers
-  *Check again*; it also checks again when it gets the focus back.
+  page then shown. After *Fill* it stays open and says "Login filled."; a fill, save or copy that finishes after you
+  switched tabs only says "Done on the previous page." It reads a page only where the browser lets the extension
+  read it, which needs your click on the Hatchlock button (or its shortcut) on that page: opening or clicking in the
+  panel grants nothing (see *Side panel* under *Security notes*). Otherwise it says so and offers *Check again*; it
+  also checks again when it gets the focus back. While the menu inside the page is on (its permission to access the
+  websites you visit is granted), the panel could read every page, so it asks first: *Show logins for
+  `<host>`*, and only that click looks at the page and asks Hatchlock; another tab or page brings the button back
+  (except the page you opened the panel from with *Open in side panel*).
 * **Menu inside the page** (off by default; turn it on in the settings): a small Hatchlock button
   appears inside the right edge of the login field you click into. The button **never fills** and
   knows no login: clicking it opens Hatchlock's popup (where the browser allows an extension to
@@ -318,19 +322,31 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   or sidebar, or for a click inside it, so the extension assumes none. The panel therefore works on a tab only after
   you clicked the Hatchlock button (or used its shortcut) on that page (then also later, after switching back, while
   the grant lasts), or while the optional host permissions of the menu inside the page are granted. On any other tab
-  the browser withholds the tab's URL; the background then answers `no-grant` **without probing the page or asking
-  the app**, and the panel says "Click the Hatchlock button … on this page". *Open in side panel* in the popup opens
-  it during the popup's own click (`sidePanel.open`, Chrome 116; `sidebarAction.open`, Firefox), so the tab the popup
-  was opened for is granted at once. The toolbar button keeps opening the popup.
-  * The panel's requests reach the background as `{ panel, request }`, accepted only from the extension's own
+  the browser withholds the tab's URL; the background then answers `no-grant` **without probing the page or sending
+  its address to the app**, and the panel says "Click the Hatchlock button … on this page". *Open in side panel* in
+  the popup opens it during the popup's own click (`sidePanel.open`, Chrome 116; `sidebarAction.open`, Firefox), so
+  the tab the popup was opened for is granted at once. The toolbar button keeps opening the popup.
+  * **Under the host permissions** (menu inside the page on), every page is readable, and building the view would
+    probe each page you visit and send each origin to the app. So the background first checks
+    `permissions.contains` for the page's origin: if it holds a host permission, it answers `ask` (the page's host
+    from the tab's URL only) without probing the page or sending its address to the app, and the panel shows *Show
+    logins for `<host>`*; only that click (a `view` with `show`) builds the view. A tab switch or a page load asks
+    again. One exception, the hand-off: *Open in side panel* tells the background (before the panel exists) the tab
+    and origin the popup showed under its own click's grant; the panel's first view of exactly that tab and origin,
+    within 30 seconds, is built at once, once. Without host permissions a readable page can only come from your action
+    on it (`activeTab`), and its view is built at once.
+  * The panel's requests reach the background as `{ panel, window, request }`, accepted only from the extension's own
     `panel.html`, not in a tab; `panel` is a random 128-bit name the panel chose when it loaded, so each window's
-    panel has its own view and candidates (at most 8 are kept). Every click is checked against the tab and origin of
-    that panel's last view, as in the popup: the tab must still be the active one and show the same origin
-    (`PAGE_CHANGED` otherwise), and the fill goes into exactly the probed document.
+    panel has its own view and candidates. The background keeps those of the 8 most recently used panels and drops
+    a panel's when its window closes. Every click is checked against the tab and origin of that panel's last view, as
+    in the popup: the tab must still be the active one and show the same origin (`PAGE_CHANGED` otherwise), and the
+    fill goes into exactly the probed document.
   * A panel never shows the logins of a tab other than the active one of its window: on a tab switch, or when the
     shown tab starts loading, it drops its view (with any confirmation or proposal) before it asks again, and an
-    answer that arrives for a tab or page it no longer shows (a request, or a fill, still on its way) is dropped. The
-    600 ms guard of *Fill* restarts with every new view.
+    answer that arrives for a tab or page it no longer shows is dropped. Of a fill, save or copy still on its way only
+    that it was done is shown ("Done on the previous page.", "Copied on the previous page — cleared in 20 s."), never
+    anything of the earlier page; a failure or a proposal for it is dropped. The 600 ms guard of *Fill* restarts with
+    every new view.
 * **Secrets in the extension:** only the background sees one, for one fill. Decrypted bytes are
   overwritten right after use; nothing secret is written to any storage or log (there are no
   `console` calls; the build fails if one appears). JavaScript strings cannot be wiped: the value

@@ -15,6 +15,7 @@ import { SETTINGS_KEY, loadSettings } from '../shared/settings';
 import { Controller } from './controller';
 import { RecentFills } from './recent';
 import { InlineOpener, InlineRegistration, isFromInlineScript, type InlineApis } from './inline';
+import { PanelGate, route } from './panel';
 import { injector, listen, perUi, type Scripting } from './wiring';
 
 const api = extensionApi();
@@ -109,7 +110,14 @@ const opener = new InlineOpener(apis);
 if (TARGET === 'chrome') {
   void api.storage.session.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }).catch(() => undefined);
 }
+// the side panels' first step for a page: show at once under a user action's grant, ask first under host permissions
+const gate = new PanelGate({
+  tabs: { get: (tabId) => api.tabs.get(tabId) },
+  hostAccess: (origin) => api.permissions.contains({ origins: [`${origin}/*`] }),
+  now: () => Date.now(),
+});
 api.windows.onRemoved.addListener((windowId) => {
+  controllers.windowClosed(windowId);
   void opener.windowClosed(windowId).then(() => {
     controllers.prune(opener.windowKeys());
   });
@@ -117,9 +125,9 @@ api.windows.onRemoved.addListener((windowId) => {
 
 let idle: ReturnType<typeof setTimeout> | undefined;
 
-listen(api.runtime, (request, ui) => {
+listen(api.runtime, (request, ui, windowId) => {
   clearTimeout(idle);
-  return controllers.get(ui).handle(request);
+  return route(request, ui, controllers.get(ui, windowId), gate);
 }, () => {
   idle = setTimeout(() => {
     bridge.closeAll();

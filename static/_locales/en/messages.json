@@ -898,5 +898,27 @@
   },
   "panel_checkAgain": {
     "message": "Check again"
+  },
+  "panel_ask": {
+    "message": "Hatchlock has not read this page. It looks up logins for $HOST$ only when you ask.",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "panel_showLogins": {
+    "message": "Show logins for $HOST$",
+    "placeholders": {
+      "host": {
+        "content": "$1"
+      }
+    }
+  },
+  "notice_donePrevious": {
+    "message": "Done on the previous page."
+  },
+  "notice_copiedPrevious": {
+    "message": "Copied on the previous page — cleared in 20 s."
   }
 }

@@ -251,6 +251,11 @@ export class Popup {
    * never shows a view of a tab other than the one it now shows (tab switches race with the answers).
    */
   private generation = 0;
+  /**
+   * The side panel: the page it shows was let through (its view was built, not `ask`), so asking again for it (a
+   * reload, *Check again*) does not ask the user again. Reset for every other tab or page.
+   */
+  private passed = false;
   private notice: Notice | null = null;
   /** The notice was set by the last request and has not been announced yet. */
   private noticeFresh = false;
@@ -316,13 +321,26 @@ export class Popup {
   }
 
   async reload(): Promise<void> {
+    await this.requestView(false);
+  }
+
+  /** Asks for the view; `asked`: the side panel's user clicked *Show logins for <host>*. */
+  private async requestView(asked: boolean): Promise<void> {
+    if (asked) {
+      this.passed = true;
+    }
     const generation = this.generation;
-    const response = await this.call({ type: 'view', tabId: this.tabId });
+    const response = await this.call(this.passed && this.options.panel === true ? { type: 'view', tabId: this.tabId,
+      show: true } : { type: 'view', tabId: this.tabId });
     if (generation !== this.generation) {
       return; // a view of a tab (or page) the panel no longer shows
     }
     if (response?.view !== undefined) {
       this.view = response.view;
+      // a page the background let through (read under a user action's grant, or the popup's hand-off)
+      if (response.view.kind === 'ready' && response.view.page !== null) {
+        this.passed = true;
+      }
     }
     this.render();
   }
@@ -337,6 +355,7 @@ export class Popup {
   async show(tabId: number | null): Promise<void> {
     this.generation++;
     this.view = null;
+    this.passed = false;
     this.setNotice(null);
     this.confirming = null;
     this.confirmingDisconnect = false;
@@ -387,7 +406,10 @@ export class Popup {
     const generation = this.generation;
     const response = await this.call(request);
     if (generation !== this.generation) {
-      return; // the side panel moved on to another tab or page meanwhile: this answer is not about what it shows
+      // the side panel moved on to another tab or page meanwhile: this answer is not about what it shows. Only that
+      // something was done is said (a fill, a save, a copy), never anything of the earlier page.
+      this.lateOutcome(response?.outcome);
+      return;
     }
     if (response === null) {
       this.render();
@@ -439,6 +461,19 @@ export class Popup {
       }
     }
     this.render();
+  }
+
+  /** The side panel: an action on the page it showed before finished after it moved on. */
+  private lateOutcome(outcome: Outcome | undefined): void {
+    if (outcome === undefined || (outcome.kind !== 'done' && outcome.kind !== 'copied'
+      && outcome.kind !== 'disconnected-locally')) {
+      return; // a failure, a proposal or a form belongs to the earlier page: dropped
+    }
+    this.setNotice({ text: t(outcome.kind === 'copied' ? 'notice_copiedPrevious' : 'notice_donePrevious'),
+      action: null, urgent: false });
+    if (this.view !== null) {
+      this.render(); // otherwise it shows with the next view
+    }
   }
 
   /** What the popup says after a fill with *Copy the one-time code after filling a login* on. */
@@ -680,6 +715,8 @@ export class Popup {
         return t('view_rogue');
       case 'no-access':
         return t('view_noAccess');
+      case 'ask':
+        return t('panel_ask', { host: displayHost(view.page.host) });
       case 'error':
         return messageOf(view.code);
       case 'ready': {
@@ -792,6 +829,13 @@ export class Popup {
         this.message(root, t('view_noAccess'), t('view_noAccessDetail'));
         this.footer(root);
         break;
+      case 'ask': {
+        // nothing of the page was read and nothing went to the app: only this click does that
+        const host = displayHost(view.page.host);
+        this.message(root, t('panel_ask', { host }));
+        root.append(button(t('panel_showLogins', { host }), () => void this.requestView(true), 'primary', 'show-logins'));
+        break;
+      }
       case 'error':
         this.message(root, messageOf(view.code));
         root.append(button(t('popup_tryAgain'), () => void this.reload()));
