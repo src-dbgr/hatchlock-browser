@@ -733,81 +733,25 @@ describe('cards and identities (concept 5.7)', () => {
 });
 
 describe('logins inside a frame (concept 6.6)', () => {
-  const idp = { origin: 'https://login.idp.example', scheme: 'https' as const, host: 'login.idp.example', port: 443 };
-  const shop = { origin: 'https://shop.example:8443', scheme: 'https' as const, host: 'shop.example', port: 8443 };
-
-  it('names the frame\'s host and the top page\'s when they differ, and fills only after a confirmation', async () => {
-    await open(readyView([candidate({ matchedHost: 'login.idp.example' })], { page: idp, frame: { top: shop } }));
-    expect(document.querySelector('.host')?.textContent).toBe('login.idp.example');
-    expect(screen.getByText('The login form is in a frame of login.idp.example, inside the page shop.example:8443. '
-      + 'Its logins are offered.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
-    expect(requests.some((r) => r.type === 'fill')).toBe(false);
-    expect(screen.getByText('Fill into login.idp.example, a frame inside the page shop.example:8443?')).toBeTruthy();
-    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
-    await waitFor(() => {
-      expect(requests.at(-1)).toEqual({ type: 'fill', instance: A, ref: 'ref-1', confirmed: true });
-    });
+  it('names the frame of another site whose login form is not filled, and offers nothing for it', async () => {
+    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'login.idp.example' } }));
+    expect(screen.getByText('The login form is in a frame of login.idp.example. Hatchlock fills logins only on the '
+      + 'page itself or in frames of the same site. Open login.idp.example directly to fill it.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Fill' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
   });
 
-  it('a frame of the top page\'s origin fills with one click', async () => {
-    await open(readyView([candidate()], { frame: { top: page } }));
-    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
-    await waitFor(() => {
-      expect(requests.at(-1)).toEqual({ type: 'fill', instance: A, ref: 'ref-1', confirmed: false });
-    });
-  });
-
-  it('names no second host for a frame of the top page\'s origin, nor without a frame', async () => {
-    await open(readyView([candidate()], { frame: { top: page } }));
-    expect(document.querySelector('.frame')).toBeNull();
-    await open(readyView([candidate()]));
-    expect(document.querySelector('.frame')).toBeNull();
+  it('shows the frame\'s host as text, in its Unicode form with the punycode', async () => {
+    await open(readyView([], { frameRefused: { reason: 'other-site', host: 'xn--bcher-kva.example' } }));
+    expect(screen.getByText(/bücher\.example/)).toBeTruthy();
   });
 
   it('says when the page\'s login form is in a frame that is never filled', async () => {
-    await open(readyView([], { frameRefused: 'sandboxed' }));
+    await open(readyView([], { frameRefused: { reason: 'sandboxed' } }));
     expect(screen.getByText(/in a frame that Hatchlock does not fill/)).toBeTruthy();
-    await open(readyView([], { frameRefused: 'unchecked' }));
-    expect(screen.getByText(/cannot check whether the page hides or covers that frame/)).toBeTruthy();
-  });
-
-  it('a site match inside such a frame: the confirmation names the login\'s host, the frame\'s and the top\'s', async () => {
-    await open(readyView([candidate({ match: 'site', matchedHost: 'idp.example' })], { page: idp,
-      frame: { top: shop } }));
-    fireEvent.click(screen.getByRole('button', { name: 'Fill' }));
-    expect(screen.getByText('Fill the login of idp.example into login.idp.example, a frame inside the page '
-      + 'shop.example:8443?')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Copy password' }));
-    expect(screen.getByText('Copy the password of idp.example for login.idp.example? login.idp.example is a frame '
-      + 'inside the page shop.example:8443.')).toBeTruthy();
-  });
-
-  it('a code into such a frame asks first; no search, save or generate there', async () => {
-    await open(readyView([candidate({ matchedHost: 'login.idp.example', hasTotp: true })], { page: idp,
-      frame: { top: shop } }));
-    expect(screen.queryByRole('button', { name: /Search in Hatchlock/ })).toBeNull();
-    expect(document.querySelector('.writes')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Fill code' }));
-    expect(requests.some((r) => r.type === 'fill-code')).toBe(false);
-    expect(screen.getByText('Fill the one-time code into login.idp.example, a frame inside the page shop.example:8443?'))
-      .toBeTruthy();
-    answer = () => ({ outcome: { kind: 'done', what: 'filled' } });
-    fireEvent.click(screen.getAllByRole('button', { name: 'Fill code' })[0]!);
-    await waitFor(() => {
-      expect(requests.at(-1)).toEqual({ type: 'fill-code', instance: A, ref: 'ref-1', confirmed: true });
-    });
-  });
-
-  it('no search in Hatchlock inside such a frame, even without logins', async () => {
-    await open(readyView([], { page: idp, frame: { top: shop } }));
-    expect(screen.queryByRole('button', { name: /Search in Hatchlock/ })).toBeNull();
   });
 
   it('explains a refused frame at the fill', () => {
-    expect(messageOf('FRAME_REFUSED')).toBe('This frame is sandboxed or has no address of its own. Nothing was filled.');
+    expect(messageOf('FRAME_REFUSED')).toBe('This frame is of another site, sandboxed or has no address of its own. Nothing was filled.');
   });
 });

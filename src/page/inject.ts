@@ -34,8 +34,6 @@ export interface FrameProbe {
    * Only such a frame is filled: deeper down, a sandbox an intermediate frame set is invisible.
    */
   readonly child: boolean;
-  /** The browser has IntersectionObserver v2, so the fill sees what the embedding page paints over the frame. */
-  readonly v2: boolean;
 }
 
 /**
@@ -75,68 +73,7 @@ export function probeFrame(): FrameProbe {
   const inputs = Array.from(D.querySelectorAll.call(document, 'input') as NodeListOf<HTMLInputElement>);
   const login = inputs.some((el) => typeOfInput(el) === 'password');
   const child = !top && globalThis.parent === globalThis.top;
-  const entry = (globalThis as { IntersectionObserverEntry?: { prototype: object } }).IntersectionObserverEntry;
-  const v2 = globalThis.IntersectionObserver !== undefined && entry !== undefined && 'isVisible' in entry.prototype;
-  return { origin, top, own, focused, login, child, v2 };
-}
-
-/**
- * Run in the top document: whether it may hold a sandboxed frame (concept 6.6). A frame of another origin cannot
- * see the `<iframe sandbox="allow-same-origin …">` it sits in (its `frameElement` is null), and such a sandbox turns
- * off the embedded site's own defences (frame busting); so a frame of another origin is filled only while the top
- * document has no `<iframe>` with a `sandbox` attribute, shadow trees included (closed ones through the browser's
- * extension API). If the frames found are fewer than the document's child browsing contexts (`window.length`), one
- * is hidden from this search: counted as sandboxed. Anything that throws counts as sandboxed.
- */
-export function topHasSandboxedFrames(): boolean {
-  try {
-    const getterOf = (target: object, name: string): ((this: unknown) => unknown) | undefined => {
-      for (let o: object | null = target; o !== null; o = Object.getPrototypeOf(o) as object | null) {
-        const d = Object.getOwnPropertyDescriptor(o, name);
-        if (d !== undefined) {
-          return d.get;
-        }
-      }
-      return undefined;
-    };
-    if (globalThis.top !== globalThis.self) {
-      return true;
-    }
-    const domApi = (globalThis as unknown as {
-      chrome?: { dom?: { openOrClosedShadowRoot?: (e: HTMLElement) => ShadowRoot | null } };
-    }).chrome?.dom;
-    const shadowRootOf = (host: Element): ShadowRoot | null => {
-      if (typeof domApi?.openOrClosedShadowRoot === 'function') {
-        return host instanceof HTMLElement ? domApi.openOrClosedShadowRoot(host) : host.shadowRoot;
-      }
-      const firefox = (host as Element & { openOrClosedShadowRoot?: ShadowRoot | null }).openOrClosedShadowRoot;
-      return firefox ?? host.shadowRoot;
-    };
-    const localNameOf = getterOf(Element.prototype, 'localName');
-    const hasAttribute = Element.prototype.hasAttribute;
-    let frames = 0;
-    let sandboxed = false;
-    const visit = (all: ArrayLike<Element>): void => {
-      for (const el of Array.from(all)) {
-        const name = localNameOf?.call(el);
-        if (name === 'iframe' || name === 'frame') {
-          frames += 1;
-          if (hasAttribute.call(el, 'sandbox')) {
-            sandboxed = true;
-          }
-        }
-        const root = shadowRootOf(el);
-        if (root !== null) {
-          visit(DocumentFragment.prototype.querySelectorAll.call(root, '*'));
-        }
-      }
-    };
-    visit(Document.prototype.querySelectorAll.call(document, '*'));
-    const length = Number(getterOf(globalThis, 'length')?.call(globalThis));
-    return sandboxed || !Number.isFinite(length) || frames < length;
-  } catch {
-    return true;
-  }
+  return { origin, top, own, focused, login, child };
 }
 
 /**
@@ -186,13 +123,13 @@ export type FillResult =
  * @param second the password (login; empty for code)
  * @param values `card`, `identity`: the value of each part the app gave (only parts the check asked for)
  * @param expected `card`, `identity` with `write`: the targets of the check pass; any other set writes nothing
- * @param frame the background chose a frame (concept 6.6): the document must be a direct child of the top one, and
- *   its own (an http or https address of exactly its origin, no `<iframe sandbox>` it can see); `cross`, a frame of
- *   another origin than the top page, also needs IntersectionObserver v2; false: it must be the top document
+ * @param frame the background chose a frame (concept 6.6): the document must be a direct child of the top document
+ *   and of the same origin (its frame element is visible to it), and its own (an http or https address of exactly
+ *   its origin, no `sandbox` attribute on its frame element); false: it must be the top document
  */
 export async function fillPage(expectedOrigin: string, mode: FillMode, write: boolean, first: string,
   second: string, values: Readonly<Record<string, string>> = {},
-  expected: readonly string[] = [], frame: false | 'same' | 'cross' = false): Promise<FillResult> {
+  expected: readonly string[] = [], frame = false): Promise<FillResult> {
   // -------- accessors and methods from the prototypes, never from the page's objects
   const proto = (target: object, name: string): PropertyDescriptor => {
     let o: object | null = target;
@@ -276,8 +213,10 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
 
   /**
    * A frame is filled only as a document of its own (concept 6.6): an http or https address with exactly the origin
-   * the browser enforces (not about:blank, about:srcdoc, data: or blob:, whose content another document wrote), and
-   * not in an `<iframe sandbox>` whose element it can see. An opaque origin never gets here (`"null"` above).
+   * the browser enforces (not about:blank, about:srcdoc, data: or blob:, whose content another document wrote), a
+   * direct child of the top document whose frame element it can see (the browser shows it only to a document of the
+   * parent's origin: a frame of another site is never filled, since the sandbox flags it may carry cannot be seen),
+   * and no `sandbox` attribute on that element. An opaque origin never gets here (`"null"` above).
    */
   const frameRefused = (): boolean => {
     try {
@@ -286,10 +225,10 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
         return true;
       }
       if (globalThis.parent !== globalThis.top) {
-        return true; // only a direct child of the top document
+        return true;
       }
       const owner = (globalThis as { frameElement?: Element | null }).frameElement ?? null;
-      return owner !== null && hasAttribute.call(owner, 'sandbox');
+      return owner === null || hasAttribute.call(owner, 'sandbox');
     } catch {
       return true;
     }
@@ -299,10 +238,10 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   if (self.origin === 'null' || self.origin !== expectedOrigin) {
     return { ok: false, reason: 'PAGE_CHANGED' };
   }
-  if ((globalThis.top === globalThis.self) === (frame !== false)) {
+  if ((globalThis.top === globalThis.self) === frame) {
     return { ok: false, reason: 'NOT_TOP' };
   }
-  if (frame !== false && frameRefused()) {
+  if (frame && frameRefused()) {
     return { ok: false, reason: 'FRAME_REFUSED' };
   }
   if (setValue === undefined || getValue === undefined || typeof elementsFromPoint !== 'function') {
@@ -314,10 +253,6 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   const Observer = globalThis.IntersectionObserver as typeof IntersectionObserver | undefined;
   const entryProto = (globalThis as { IntersectionObserverEntry?: { prototype: object } }).IntersectionObserverEntry;
   const hasV2 = Observer !== undefined && entryProto !== undefined && 'isVisible' in entryProto.prototype;
-  // a frame of another origin: without v2 the embedding page could hide or cover the frame unseen (concept 6.6)
-  if (frame === 'cross' && !hasV2) {
-    return { ok: false, reason: 'FRAME_REFUSED' };
-  }
 
   const inputs: HTMLInputElement[] = Array.from(qsa.call(doc, 'input') as NodeListOf<HTMLInputElement>);
   const type = (el: HTMLInputElement): string => String(typeOf.call(el)).toLowerCase();
@@ -958,7 +893,7 @@ export async function fillPage(expectedOrigin: string, mode: FillMode, write: bo
   if (self.origin !== expectedOrigin) {
     return { ok: false, reason: 'PAGE_CHANGED' };
   }
-  if (frame !== false && frameRefused()) {
+  if (frame && frameRefused()) {
     return { ok: false, reason: 'FRAME_REFUSED' };
   }
   for (const el of targets) {

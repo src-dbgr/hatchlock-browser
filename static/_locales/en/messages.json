@@ -70,13 +70,7 @@
     "message": "The page changed. Open Hatchlock again."
   },
   "err_frameRefused": {
-    "message": "This frame is sandboxed or has no address of its own. Nothing was filled."
-  },
-  "err_frameCrossOrigin": {
-    "message": "Not available inside a frame of another site. Open that site in its own tab."
-  },
-  "err_confirmFrame": {
-    "message": "This login form is in a frame of another site. Open Hatchlock again and confirm the fill."
+    "message": "This frame is of another site, sandboxed or has no address of its own. Nothing was filled."
   },
   "err_notFound": {
     "message": "This login changed in Hatchlock. Open Hatchlock again."
@@ -274,22 +268,16 @@
   "ready_http": {
     "message": "This page is not encrypted (http). Only logins saved for http are offered."
   },
-  "ready_inFrame": {
-    "message": "The login form is in a frame of $FRAME$, inside the page $TOP$. Its logins are offered.",
+  "ready_frameOtherSite": {
+    "message": "The login form is in a frame of $HOST$. Hatchlock fills logins only on the page itself or in frames of the same site. Open $HOST$ directly to fill it.",
     "placeholders": {
-      "frame": {
+      "host": {
         "content": "$1"
-      },
-      "top": {
-        "content": "$2"
       }
     }
   },
   "ready_frameRefused": {
-    "message": "The login form on this page is in a frame that Hatchlock does not fill: sandboxed (or possibly sandboxed by the page), nested in another frame, or without an address of its own."
-  },
-  "ready_frameUnchecked": {
-    "message": "The login form on this page is in a frame of another site. This browser cannot check whether the page hides or covers that frame, so Hatchlock does not fill it."
+    "message": "The login form on this page is in a frame that Hatchlock does not fill: sandboxed, nested in another frame, or without an address of its own."
   },
   "ready_lookupMoreInApp": {
     "message": "Hatchlock asks you to allow more lookups in the app."
@@ -432,53 +420,6 @@
         "content": "$1"
       },
       "to": {
-        "content": "$2"
-      }
-    }
-  },
-  "confirm_fillFrame": {
-    "message": "Fill into $FRAME$, a frame inside the page $TOP$?",
-    "placeholders": {
-      "frame": {
-        "content": "$1"
-      },
-      "top": {
-        "content": "$2"
-      }
-    }
-  },
-  "confirm_fillSiteFrame": {
-    "message": "Fill the login of $FROM$ into $FRAME$, a frame inside the page $TOP$?",
-    "placeholders": {
-      "frame": {
-        "content": "$1"
-      },
-      "from": {
-        "content": "$2"
-      },
-      "top": {
-        "content": "$3"
-      }
-    }
-  },
-  "confirm_fillCodeFrame": {
-    "message": "Fill the one-time code into $FRAME$, a frame inside the page $TOP$?",
-    "placeholders": {
-      "frame": {
-        "content": "$1"
-      },
-      "top": {
-        "content": "$2"
-      }
-    }
-  },
-  "confirm_inFrame": {
-    "message": "$FRAME$ is a frame inside the page $TOP$.",
-    "placeholders": {
-      "frame": {
-        "content": "$1"
-      },
-      "top": {
         "content": "$2"
       }
     }

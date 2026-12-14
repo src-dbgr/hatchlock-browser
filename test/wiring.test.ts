@@ -164,8 +164,8 @@ describe('the injection target (L3)', () => {
 });
 
 describe('the frames (concept 6.6)', () => {
-  const probe = (origin: string, top = false) => ({ origin, top, own: true, focused: false, login: true, child: !top,
-    v2: true });
+  const probe = (origin: string, top = false) => ({ origin, top, own: true, focused: false, login: true,
+    child: !top });
 
   function scripting(results: { frameId: number; documentId?: string; result?: unknown }[]):
     Scripting & { calls: { target: unknown; args?: unknown[] }[] } {
@@ -205,39 +205,16 @@ describe('the frames (concept 6.6)', () => {
     expect(frames.map((f) => f.target)).toEqual([{ tabId: 5, frameId: 3, documentId: undefined }]);
   });
 
-  it('tells the fill script whether it must run in the top document, a same-origin or a cross-origin frame', async () => {
+  it('tells the fill script whether it must run in a frame or in the top document', async () => {
     const s = scripting([]);
     const chrome = injector(s, 'chrome');
-    await chrome.fill({ tabId: 5, frameId: 3, documentId: 'doc-idp', crossOrigin: true }, 'https://login.idp.example',
-      'login', true, 'a', 'b');
     await chrome.fill({ tabId: 5, frameId: 2, documentId: 'doc-2' }, 'https://shop.example', 'login', true, 'a', 'b');
     await chrome.fill({ tabId: 5, frameId: 0, documentId: 'doc-top' }, 'https://shop.example', 'login', true, 'a', 'b');
-    await injector(s, 'firefox').fill({ tabId: 5, frameId: 3, crossOrigin: true }, 'https://login.idp.example',
-      'login', true, 'a', 'b');
+    await injector(s, 'firefox').fill({ tabId: 5, frameId: 2 }, 'https://shop.example', 'login', true, 'a', 'b');
     expect(s.calls.map((c) => [c.target, c.args?.[7]])).toEqual([
-      [{ tabId: 5, documentIds: ['doc-idp'] }, 'cross'],
-      [{ tabId: 5, documentIds: ['doc-2'] }, 'same'],
+      [{ tabId: 5, documentIds: ['doc-2'] }, true],
       [{ tabId: 5, documentIds: ['doc-top'] }, false],
-      [{ tabId: 5, frameIds: [3] }, 'cross'],
+      [{ tabId: 5, frameIds: [2] }, true],
     ]);
-  });
-
-  it('asks the probed top document about sandboxed frames; only its clear "no" counts', async () => {
-    const answers: unknown[] = [false, true, 'no', undefined];
-    const targets: unknown[] = [];
-    const s: Scripting = {
-      executeScript: async (injection) => {
-        targets.push(injection.target);
-        const result = answers.shift();
-        return result === undefined ? [] : [{ frameId: 0, documentId: 'doc-top', result }];
-      },
-    };
-    const inject = injector(s, 'chrome');
-    const top = { tabId: 5, frameId: 0, documentId: 'doc-top' };
-    expect(await inject.topSandboxed!(top)).toBe(false);
-    expect(await inject.topSandboxed!(top)).toBe(true);
-    expect(await inject.topSandboxed!(top)).toBe(true);
-    expect(await inject.topSandboxed!(top)).toBe(true);
-    expect(targets[0]).toEqual({ tabId: 5, documentIds: ['doc-top'] });
   });
 });

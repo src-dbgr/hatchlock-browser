@@ -173,16 +173,11 @@ export type View =
     /** The parts the page's payment and address forms would receive (autocomplete tokens), named before *Fill*. */
     readonly formParts?: { readonly card: readonly string[]; readonly identity: readonly string[] };
     /**
-     * The logins are those of a frame of the tab (concept 6.6): `page` is the frame's own origin, `top` the tab's
-     * page; the popup names both when they differ.
+     * The page's login form is in a frame that is not filled (concept 6.6): `sandboxed` (sandboxed, an opaque origin,
+     * no address of its own, nested in another frame), or `other-site` (a frame of another origin than the page,
+     * named by its host; only frames of the page's own origin are filled).
      */
-    readonly frame?: { readonly top: PageInfo };
-    /**
-     * The page's login form is in a frame that is not filled: `sandboxed` (sandboxed or possibly so, an opaque
-     * origin, no address of its own, not a direct child of the top), or `unchecked` (a frame of another origin, and
-     * this browser cannot see whether the page covers it).
-     */
-    readonly frameRefused?: 'sandboxed' | 'unchecked';
+    readonly frameRefused?: { readonly reason: 'sandboxed' } | { readonly reason: 'other-site'; readonly host: string };
   }
   | { readonly kind: 'error'; readonly code: string };
 
@@ -194,8 +189,7 @@ export type Request =
   | { readonly type: 'pair-confirm'; readonly code: string }
   | { readonly type: 'pair-cancel' }
   | { readonly type: 'fill'; readonly instance: string; readonly ref: string; readonly confirmed: boolean }
-  /** `confirmed`: the popup's confirmation naming both hosts, for a frame of another origin than the top page. */
-  | { readonly type: 'fill-code'; readonly instance: string; readonly ref: string; readonly confirmed?: boolean }
+  | { readonly type: 'fill-code'; readonly instance: string; readonly ref: string }
   /** `confirmed`: the popup's confirmation of a `site` match naming both hosts (a password or a code, as a fill). */
   | { readonly type: 'copy'; readonly instance: string; readonly ref: string; readonly what: CopyWhat;
     readonly confirmed: boolean }
@@ -289,11 +283,6 @@ export function parseRequest(value: unknown): Request | null {
       return isString(m.instance, 16) && isString(m.ref, 64) && typeof m.confirmed === 'boolean'
         ? { type: 'fill-item', instance: m.instance, ref: m.ref, confirmed: m.confirmed } : null;
     case 'fill-code':
-      if (m.confirmed !== undefined && typeof m.confirmed !== 'boolean') {
-        return null;
-      }
-      return isString(m.instance, 16) && isString(m.ref, 64) ? { type: 'fill-code', instance: m.instance, ref: m.ref,
-        ...(m.confirmed === true ? { confirmed: true } : {}) } : null;
     case 'open-health':
       return isString(m.instance, 16) && isString(m.ref, 64) ? { type: m.type, instance: m.instance, ref: m.ref } : null;
     case 'copy':

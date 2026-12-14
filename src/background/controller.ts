@@ -32,13 +32,11 @@ const ITEM_CODES: Readonly<Record<string, string>> = {
 };
 /** No picker for a page that imitates a saved site (the app's bare LOOKALIKE to `pick`, or the view's warning). */
 export const PICK_LOOKALIKE = 'PICK_LOOKALIKE';
-/** A fill into a frame of another origin than the top page needs the popup's confirmation naming both hosts. */
-export const CONFIRM_FRAME = 'CONFIRM_FRAME';
-/** Save, generate and *Search in Hatchlock* are not offered inside a frame of another origin than the top page. */
-export const FRAME_CROSS_ORIGIN = 'FRAME_CROSS_ORIGIN';
+/** The fill would go into a frame that may not be filled (another origin than the top page, sandboxed …). */
+export const FRAME_REFUSED = 'FRAME_REFUSED';
 
-/** Why the page's login frame is not offered: sandboxed (or unknown), or its covering cannot be checked. */
-export type FrameRefusal = 'sandboxed' | 'unchecked';
+/** Why the page's login frame is not offered (concept 6.6). */
+export type FrameRefusal = { readonly reason: 'sandboxed' } | { readonly reason: 'other-site'; readonly host: string };
 
 export interface TabInfo {
   readonly active: boolean;
@@ -57,8 +55,6 @@ export interface InjectTarget {
   readonly tabId: number;
   readonly documentId?: string | undefined;
   readonly frameId: number;
-  /** A frame whose origin is not the top page's (the background compared them): the fill's stricter checks apply. */
-  readonly crossOrigin?: boolean | undefined;
 }
 
 /** One document of the tab as the frame probe described it, and where it is (concept 6.6). */
@@ -74,11 +70,6 @@ export interface Injector {
    * the top document is filled.
    */
   frames?(tabId: number): Promise<readonly ProbedFrame[]>;
-  /**
-   * Asks the top document whether it may hold a sandboxed frame (`topHasSandboxedFrames`); true also when it cannot
-   * tell. Without it, no frame of another origin is filled.
-   */
-  topSandboxed?(top: InjectTarget): Promise<boolean>;
   fill(target: InjectTarget, expectedOrigin: string, mode: FillMode, write: boolean, first: string,
     second: string, values?: Readonly<Record<string, string>>, expected?: readonly string[]): Promise<FillResult | null>;
 }
@@ -90,8 +81,6 @@ interface Current {
   readonly target: InjectTarget;
   /** The tab's top-level page (its URL's origin, checked by the probe): a click acts only while it is still there. */
   readonly top: PageInfo;
-  /** The top document the probe checked. */
-  readonly topTarget: InjectTarget;
   readonly candidates: ReadonlyMap<string, CandidateView>;
   /** The cards and identities offered for the page's form (concept 5.7). */
   readonly items: ReadonlyMap<string, ItemView>;
@@ -131,9 +120,10 @@ function key(instance: string, ref: string): string {
 }
 
 /**
- * Whether a frame may be filled (concept 6.6): not the top document, a direct child of it (deeper down, a sandbox of
- * an intermediate frame is invisible), its own document (an http or https address of exactly the origin the browser
- * enforces, no `<iframe sandbox>` it can see), and an origin the lookups can name.
+ * Whether a frame may be filled at all (concept 6.6): not the top document, a direct child of it (deeper down, a
+ * sandbox of an intermediate frame is invisible), its own document (an http or https address of exactly the origin
+ * the browser enforces, no `<iframe sandbox>` it can see), and an origin the lookups can name. The view also needs
+ * it to have the top page's origin (`loginFrame`).
  * A sandboxed document with an opaque origin reports `"null"` and is never one.
  */
 export function frameFillable(frame: ProbedFrame): boolean {
@@ -224,7 +214,7 @@ export class Controller {
       case 'fill':
         return { outcome: await this.fill(request.instance, request.ref, request.confirmed) };
       case 'fill-code':
-        return { outcome: await this.fillCode(request.instance, request.ref, request.confirmed === true) };
+        return { outcome: await this.fillCode(request.instance, request.ref) };
       case 'copy':
         return { outcome: await this.copy(request.instance, request.ref, request.what, request.confirmed) };
       case 'disconnect': {
@@ -359,18 +349,19 @@ export class Controller {
         items.set(key(item.instance, item.ref), item);
       }
     }
-    this.current = { tabId, page, target, top, topTarget: probed.target, candidates, items, formParts, imitation };
+    this.current = { tabId, page, target, top, candidates, items, formParts, imitation };
     const codeOffer = await this.codeOffer(this.current);
     const anyItems = items.size > 0;
     return { kind: 'ready', page, pageProblem: null, vaults, locked, noAccess, lookupProblem,
       ...(codeOffer === null ? {} : { codeOffer }), ...(anyItems ? { formParts } : {}),
-      ...(login.frame === null ? {} : { frame: { top } }), ...(login.refused === null ? {} : { frameRefused: login.refused }) };
+      ...(login.refused === null ? {} : { frameRefused: login.refused }) };
   }
 
   /**
    * The frame the view offers (`chooseFrame`), or none: the top document (also when the frames cannot be probed).
-   * A frame of another origin than the top page is offered only where the browser has IntersectionObserver v2 (the
-   * fill then sees what the embedding page paints over it) and while the top document holds no sandboxed frame.
+   * Only a frame of the top page's own origin: a frame of another site may sit in a sandbox that keeps its origin
+   * (the attribute removed after loading, or inherited from the top page's CSP), which nothing can see; its login is
+   * named, never offered.
    */
   private async loginFrame(tabId: number, top: InjectTarget, topPage: PageInfo): Promise<{
     frame: ProbedFrame | null; refused: FrameRefusal | null; }> {
@@ -385,40 +376,18 @@ export class Controller {
     }
     const chosen = chooseFrame(top, topPage.origin, frames);
     if (chosen.frame === null) {
-      return { frame: null, refused: chosen.refused ? 'sandboxed' : null };
+      return { frame: null, refused: chosen.refused ? { reason: 'sandboxed' } : null };
     }
-    if (chosen.frame.origin === topPage.origin) {
-      return { frame: chosen.frame, refused: null };
+    if (chosen.frame.origin !== topPage.origin) {
+      return { frame: null, refused: { reason: 'other-site', host: pageOf(chosen.frame.origin)!.host } };
     }
-    if (!chosen.frame.v2) {
-      return { frame: null, refused: 'unchecked' };
-    }
-    if (await this.topSandboxed(top)) {
-      return { frame: null, refused: 'sandboxed' };
-    }
-    return { frame: { ...chosen.frame, target: { ...chosen.frame.target, crossOrigin: true } }, refused: null };
+    return { frame: chosen.frame, refused: null };
   }
 
-  /** Whether the top document may hold a sandboxed frame; true when it cannot be asked. */
-  private async topSandboxed(top: InjectTarget): Promise<boolean> {
-    try {
-      return this.injector.topSandboxed === undefined ? true : await this.injector.topSandboxed(top);
-    } catch {
-      return true;
-    }
-  }
-
-  /** Before every check and write into a frame of another origin: the top document still holds no sandboxed frame. */
-  private async crossChecked(current: Current): Promise<void> {
-    if (current.target.crossOrigin === true && await this.topSandboxed(current.topTarget)) {
-      throw new BridgeFailure('FRAME_REFUSED');
-    }
-  }
-
-  /** Save, generate and the picker stay with the top page's origin (and frames of it). */
-  private static sameOrigin(current: Current): void {
-    if (current.target.crossOrigin === true) {
-      throw new BridgeFailure(FRAME_CROSS_ORIGIN);
+  /** Never a frame of another origin than the top page, whatever led here (concept 6.6). */
+  private static sameSite(current: Current): void {
+    if (current.target.frameId !== 0 && current.page.origin !== current.top.origin) {
+      throw new BridgeFailure(FRAME_REFUSED);
     }
   }
 
@@ -429,8 +398,7 @@ export class Controller {
    */
   private async codeOffer(current: Current): Promise<CodeOffer | null> {
     const fill = this.recent.get(current.tabId, current.page.origin, (instance) => this.bridge.session(instance));
-    // no one-click code into a frame of another origin: that needs the confirmation naming both hosts
-    if (fill === null || current.imitation || current.target.crossOrigin === true) {
+    if (fill === null || current.imitation) {
       return null;
     }
     const candidate = RecentFills.find(fill, current.candidates.values());
@@ -563,6 +531,7 @@ export class Controller {
     if (!tab.active || pageOf(tab.url)?.origin !== current.top.origin) {
       throw new BridgeFailure('PAGE_CHANGED');
     }
+    Controller.sameSite(current);
     const session = this.bridge.session(instance);
     if (session === null) {
       throw new BridgeFailure('SESSION_ENDED');
@@ -571,7 +540,7 @@ export class Controller {
   }
 
   private async check(current: Current, mode: FillMode): Promise<Extract<FillResult, { ok: true }>> {
-    await this.crossChecked(current);
+    Controller.sameSite(current);
     let result: FillResult | null;
     try {
       result = await this.injector.fill(current.target, current.page.origin, mode, false, '', '');
@@ -589,7 +558,7 @@ export class Controller {
 
   private async write(current: Current, mode: FillMode, first: string, second: string,
     values?: Readonly<Record<string, string>>, expected?: readonly string[]): Promise<void> {
-    await this.crossChecked(current);
+    Controller.sameSite(current);
     let result: FillResult | null;
     try {
       result = values === undefined
@@ -620,9 +589,6 @@ export class Controller {
       const { current, candidate, session } = await this.chosen(instance, ref);
       if (candidate.match === 'site' && !confirmed) {
         throw new BridgeFailure('CONFIRM_SITE');
-      }
-      if (current.target.crossOrigin === true && !confirmed) {
-        throw new BridgeFailure(CONFIRM_FRAME);
       }
       const found = await this.check(current, 'login');
       let released = false;
@@ -691,11 +657,8 @@ export class Controller {
     }
   }
 
-  /**
-   * Fill a one-time code into the field marked `autocomplete="one-time-code"`; into a frame of another origin only
-   * with the popup's confirmation naming both hosts.
-   */
-  private async fillCode(instance: string, ref: string, confirmed: boolean): Promise<Outcome> {
+  /** Fill a one-time code into the field marked `autocomplete="one-time-code"`. */
+  private async fillCode(instance: string, ref: string): Promise<Outcome> {
     try {
       if (!(await this.settings()).fillCodes) {
         throw new BridgeFailure(FILL_CODES_OFF);
@@ -703,9 +666,6 @@ export class Controller {
       const { current, candidate, session } = await this.chosen(instance, ref);
       if (!candidate.hasTotp) {
         throw new BridgeFailure('NO_TOTP');
-      }
-      if (current.target.crossOrigin === true && !confirmed) {
-        throw new BridgeFailure(CONFIRM_FRAME);
       }
       await this.check(current, 'code');
       let code = '';
@@ -806,6 +766,7 @@ export class Controller {
     if (!tab.active || pageOf(tab.url)?.origin !== current.top.origin) {
       throw new BridgeFailure('PAGE_CHANGED');
     }
+    Controller.sameSite(current);
     return current;
   }
 
@@ -830,7 +791,6 @@ export class Controller {
   private async save(instance: string): Promise<Outcome> {
     try {
       const current = await this.onPage();
-      Controller.sameOrigin(current);
       const session = this.sessionOf(instance);
       const read = await this.check(current, 'save');
       let password = read.values?.password ?? '';
@@ -855,7 +815,6 @@ export class Controller {
   private async generatePrepare(): Promise<Outcome> {
     try {
       const current = await this.onPage();
-      Controller.sameOrigin(current);
       const found = await this.check(current, 'new');
       return { kind: 'generate-form', username: (found.suggestion ?? '').trim().slice(0, MAX_USERNAME) };
     } catch (e) {
@@ -866,7 +825,6 @@ export class Controller {
   private async generate(instance: string, username: string, options: GenerateOptions): Promise<Outcome> {
     try {
       const current = await this.onPage();
-      Controller.sameOrigin(current);
       const session = this.sessionOf(instance);
       await this.check(current, 'new');
       return this.remember(await this.bridge.generate(session, current.page, username.trim(), options), current);
@@ -888,7 +846,6 @@ export class Controller {
         throw new BridgeFailure('NOT_FOUND');
       }
       const current = await this.onPage();
-      Controller.sameOrigin(current);
       if (current.page.origin !== proposal.origin) {
         throw new BridgeFailure('PAGE_CHANGED');
       }
@@ -946,7 +903,6 @@ export class Controller {
   private async pick(instance: string): Promise<Outcome> {
     try {
       const current = await this.onPage();
-      Controller.sameOrigin(current);
       if (current.imitation) {
         throw new BridgeFailure(PICK_LOOKALIKE);
       }

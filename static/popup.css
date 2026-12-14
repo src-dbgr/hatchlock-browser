@@ -44,12 +44,6 @@ p {
   word-break: break-all;
 }
 
-/* the logins of a frame of another origin: both origins named (concept 6.6) */
-.frame {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
 .lookalike {
   border: 2px solid var(--danger);
   border-radius: 6px;

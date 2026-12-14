@@ -1,6 +1,7 @@
-// Logins inside frames (concept 6.6): which frame the view offers, that its logins are those of the frame's own
-// origin (never the top page's), that a click acts only on that document while the top page is still there, and that
-// sandboxed frames and opaque origins are never offered or filled.
+// Logins inside frames (concept 6.6): which frame the view offers, that only a frame of the top page's own origin is
+// filled (a frame of another site is named, never offered: its sandbox flags cannot be verified), that a click acts
+// only on that document while the top page is still there, and that sandboxed frames and opaque origins are never
+// offered or filled.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Controller, chooseFrame, frameFillable, type InjectTarget, type Injector, type ProbedFrame,
   type TabInfo } from '../src/background/controller';
@@ -18,7 +19,7 @@ const TOP: InjectTarget = { tabId: TAB, frameId: 0, documentId: 'doc-top' };
 function frame(over: Partial<ProbedFrame> & { frameId: number; documentId?: string }): ProbedFrame {
   const { frameId, documentId, ...rest } = over;
   return { origin: 'https://login.idp.example', top: false, own: true, focused: false, login: false, child: true,
-    v2: true, target: { tabId: TAB, frameId, documentId: documentId ?? `doc-${frameId}` }, ...rest };
+    target: { tabId: TAB, frameId, documentId: documentId ?? `doc-${frameId}` }, ...rest };
 }
 
 const top = (over: Partial<ProbedFrame> = {}): ProbedFrame => frame({ frameId: 0, documentId: 'doc-top', top: true,
@@ -119,12 +120,9 @@ interface FillCall {
 }
 
 class FrameInjector implements Injector {
-  topOrigin = 'https://shop.example';
+  topOrigin = SHOP;
   list: ProbedFrame[] = [];
   framesFail = false;
-  /** What the top document answers to "do you hold a sandboxed frame?" (null: no answer, the call fails). */
-  sandboxed: boolean | null = false;
-  sandboxChecks = 0;
   result: FillResult = { ok: true, username: true, password: true, code: false };
   calls: FillCall[] = [];
   looks = 0;
@@ -138,15 +136,6 @@ class FrameInjector implements Injector {
       throw new Error('no access');
     }
     return this.list.map((f) => ({ ...f, target: { ...f.target, tabId } }));
-  }
-
-  async topSandboxed(target: InjectTarget): Promise<boolean> {
-    expect(target).toEqual({ tabId: TAB, frameId: 0, documentId: 'doc-top' });
-    this.sandboxChecks += 1;
-    if (this.sandboxed === null) {
-      throw new Error('no answer');
-    }
-    return this.sandboxed;
   }
 
   async fill(target: InjectTarget, origin: string, mode: FillMode, write: boolean, first: string,
@@ -176,9 +165,9 @@ beforeEach(async () => {
   controller = new Controller(bridge, { get: async () => tab }, injector, 'Chrome');
   app.addInstance(A, 'UNLOCKED', [
     { title: 'Shop', username: 'shop-user', password: 'pw-shop', host: 'shop.example', matchedHost: 'shop.example',
-      match: 'exact' },
+      match: 'exact', totp: '123456' },
     { title: 'IdP', username: 'idp-user', password: 'pw-idp', host: 'login.idp.example',
-      matchedHost: 'login.idp.example', match: 'exact' },
+      matchedHost: 'login.idp.example', match: 'exact', totp: '654321' },
   ]);
   const { pairingId, key } = app.pair();
   store.current = { pairingId, key: await importPairingKey(new Uint8Array(key)) };
@@ -191,130 +180,100 @@ async function view(): Promise<Extract<View, { kind: 'ready' }>> {
 }
 
 const IDP = frame({ frameId: 3, documentId: 'doc-idp', login: true, focused: true });
+const SAME = frame({ frameId: 2, documentId: 'doc-same', origin: SHOP, login: true, focused: true });
 
-describe('a login inside a cross-origin frame', () => {
-  it('looks up the frame\'s own origin, never the top page\'s, and names the top page', async () => {
-    injector.list = [top(), IDP];
+describe('a login inside a frame of the top page\'s origin', () => {
+  it('is offered with that origin\'s logins and filled into exactly the probed frame document, with one click', async () => {
+    injector.list = [top(), SAME];
     const v = await view();
-    expect(v.page).toEqual({ origin: 'https://login.idp.example', scheme: 'https', host: 'login.idp.example',
-      port: 443 });
-    expect(v.frame).toEqual({ top: { origin: 'https://shop.example', scheme: 'https', host: 'shop.example',
-      port: 443 } });
-    expect(v.codeOffer).toBeUndefined();
-    expect(v.vaults.flatMap((x) => x.candidates).map((c) => c.title)).toEqual(['IdP']);
-    expect(app.requests.filter((r) => r.type === 'candidates')).toEqual([{ type: 'candidates', scheme: 'https',
-      host: 'login.idp.example', port: 443 }]);
-  });
-
-  it('needs the popup\'s confirmation naming both hosts, then fills exactly the probed frame document', async () => {
-    injector.list = [top(), IDP];
-    const [idp] = (await view()).vaults.flatMap((x) => x.candidates);
-    expect((await controller.handle({ type: 'fill', instance: A, ref: idp!.ref, confirmed: false })).outcome)
-      .toEqual({ kind: 'failed', code: 'CONFIRM_FRAME' });
-    expect(injector.calls).toEqual([]);
-    expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
-    const outcome = (await controller.handle({ type: 'fill', instance: A, ref: idp!.ref, confirmed: true })).outcome;
-    expect(outcome).toEqual({ kind: 'done', what: 'filled' });
-    expect(injector.calls.map((c) => [c.target, c.origin, c.write, c.first, c.second])).toEqual([
-      [{ tabId: TAB, frameId: 3, documentId: 'doc-idp', crossOrigin: true }, 'https://login.idp.example', false, '', ''],
-      [{ tabId: TAB, frameId: 3, documentId: 'doc-idp', crossOrigin: true }, 'https://login.idp.example', true, 'idp-user', 'pw-idp'],
+    expect(v.page?.origin).toBe(SHOP);
+    expect(v.frameRefused).toBeUndefined();
+    const [shop] = v.vaults.flatMap((x) => x.candidates);
+    expect(shop?.title).toBe('Shop');
+    expect((await controller.handle({ type: 'fill', instance: A, ref: shop!.ref, confirmed: false })).outcome)
+      .toMatchObject({ kind: 'done', what: 'filled' });
+    expect(injector.calls.map((c) => [c.target, c.origin, c.write])).toEqual([
+      [{ tabId: TAB, frameId: 2, documentId: 'doc-same' }, SHOP, false],
+      [{ tabId: TAB, frameId: 2, documentId: 'doc-same' }, SHOP, true],
     ]);
-    const secrets = app.requests.filter((r) => r.type === 'secret');
-    expect(secrets.length).toBe(2);
-    expect(secrets.every((r) => r.host === 'login.idp.example' && r.scheme === 'https' && r.port === 443)).toBe(true);
-    // the top document was asked again before the check and before the write
-    expect(injector.sandboxChecks).toBe(3);
-  });
-
-  it('a one-time code into the frame also needs the confirmation', async () => {
-    app.instances.get(A)!.logins[1]!.totp = '123456';
-    injector.list = [top(), IDP];
-    const [idp] = (await view()).vaults.flatMap((x) => x.candidates);
-    expect((await controller.handle({ type: 'fill-code', instance: A, ref: idp!.ref })).outcome)
-      .toEqual({ kind: 'failed', code: 'CONFIRM_FRAME' });
-    expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
-    expect((await controller.handle({ type: 'fill-code', instance: A, ref: idp!.ref, confirmed: true })).outcome)
-      .toEqual({ kind: 'done', what: 'filled' });
-  });
-
-  it('a sandboxed frame appearing in the top document after the lookup: nothing is filled', async () => {
-    injector.list = [top(), IDP];
-    const [idp] = (await view()).vaults.flatMap((x) => x.candidates);
-    injector.sandboxed = true;
-    expect((await controller.handle({ type: 'fill', instance: A, ref: idp!.ref, confirmed: true })).outcome)
-      .toEqual({ kind: 'failed', code: 'FRAME_REFUSED' });
-    expect(injector.calls).toEqual([]);
-    expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
-  });
-
-  it('no picker, no save and no generate inside a frame of another origin', async () => {
-    injector.list = [top(), IDP];
-    await view();
-    for (const request of [{ type: 'pick', instance: A }, { type: 'save', instance: A },
-      { type: 'generate-prepare' }] as const) {
-      expect((await controller.handle(request)).outcome).toEqual({ kind: 'failed', code: 'FRAME_CROSS_ORIGIN' });
-    }
-    expect(app.requests.some((r) => r.type === 'pick' || r.type === 'save')).toBe(false);
-    expect(injector.calls).toEqual([]);
   });
 
   it('refuses when the top page moved to another origin (or the tab is no longer active)', async () => {
-    injector.list = [top(), IDP];
-    const [idp] = (await view()).vaults.flatMap((x) => x.candidates);
+    injector.list = [top(), SAME];
+    const [shop] = (await view()).vaults.flatMap((x) => x.candidates);
     tab = { active: true, url: 'https://evil.example/' };
-    expect((await controller.handle({ type: 'fill', instance: A, ref: idp!.ref, confirmed: false })).outcome)
+    expect((await controller.handle({ type: 'fill', instance: A, ref: shop!.ref, confirmed: false })).outcome)
       .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
     tab = { active: false, url: 'https://shop.example/checkout' };
-    expect((await controller.handle({ type: 'fill', instance: A, ref: idp!.ref, confirmed: true })).outcome)
+    expect((await controller.handle({ type: 'fill', instance: A, ref: shop!.ref, confirmed: false })).outcome)
       .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
     expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
     expect(injector.calls).toEqual([]);
   });
 
   it('a frame that navigated between the lookup and the fill gets nothing (the script refuses first)', async () => {
-    injector.list = [top(), IDP];
-    const [idp] = (await view()).vaults.flatMap((x) => x.candidates);
+    injector.list = [top(), SAME];
+    const [shop] = (await view()).vaults.flatMap((x) => x.candidates);
     injector.result = { ok: false, reason: 'PAGE_CHANGED' };
-    expect((await controller.handle({ type: 'fill', instance: A, ref: idp!.ref, confirmed: true })).outcome)
+    expect((await controller.handle({ type: 'fill', instance: A, ref: shop!.ref, confirmed: false })).outcome)
       .toEqual({ kind: 'failed', code: 'PAGE_CHANGED' });
     expect(app.requests.filter((r) => r.type === 'secret')).toEqual([]);
   });
 
-  it('a frame of the top page\'s origin: its logins with one click, also without IntersectionObserver v2', async () => {
-    injector.list = [top(), frame({ frameId: 2, origin: 'https://shop.example', login: true, v2: false })];
-    const v = await view();
-    expect(v.page?.origin).toBe('https://shop.example');
-    expect(v.frame?.top.origin).toBe('https://shop.example');
-    const [shop] = v.vaults.flatMap((x) => x.candidates);
-    expect(shop?.title).toBe('Shop');
-    expect((await controller.handle({ type: 'fill', instance: A, ref: shop!.ref, confirmed: false })).outcome)
-      .toEqual({ kind: 'done', what: 'filled' });
-    expect(injector.calls.at(-1)?.target).toEqual({ tabId: TAB, frameId: 2, documentId: 'doc-2' });
-    expect(injector.sandboxChecks).toBe(0);
-  });
-
   it('offers no cards or identities while a frame\'s login is offered (they stay with the top document)', async () => {
-    injector.list = [top(), IDP];
+    injector.list = [top(), SAME];
     const v = await view();
     expect(v.formParts).toBeUndefined();
     expect(injector.looks).toBe(0);
     expect(app.requests.some((r) => r.type === 'items')).toBe(false);
   });
 
-  it('saves for a frame\'s own origin (a frame of the top page\'s origin)', async () => {
-    app.instances.get(A)!.logins.push({ title: 'Login', username: 'x', password: 'y', host: 'login.shop.example',
-      matchedHost: 'login.shop.example', match: 'exact' });
-    tab = { active: true, url: 'https://login.shop.example/' };
-    injector.topOrigin = 'https://login.shop.example';
-    injector.list = [top({ origin: 'https://login.shop.example' }),
-      frame({ frameId: 3, origin: 'https://login.shop.example', login: true })];
+  it('saves from the frame for the page\'s origin', async () => {
+    injector.list = [top(), SAME];
     await view();
     injector.result = { ok: true, username: true, password: true, code: false,
       values: { username: 'new-user', password: 'typed' } };
-    const outcome = (await controller.handle({ type: 'save', instance: A })).outcome;
-    expect(outcome?.kind).toBe('proposal');
-    expect(app.requests.filter((r) => r.type === 'save').map((r) => r.host)).toEqual(['login.shop.example']);
-    expect(injector.calls.at(-1)?.target.frameId).toBe(3);
+    expect((await controller.handle({ type: 'save', instance: A })).outcome?.kind).toBe('proposal');
+    expect(app.requests.filter((r) => r.type === 'save').map((r) => r.host)).toEqual(['shop.example']);
+    expect(injector.calls.at(-1)?.target.frameId).toBe(2);
+  });
+});
+
+describe('a login inside a frame of another site', () => {
+  it('is named, never offered: the top page\'s logins only, nothing looked up for the frame', async () => {
+    injector.list = [top(), IDP];
+    const v = await view();
+    expect(v.page?.origin).toBe(SHOP);
+    expect(v.frameRefused).toEqual({ reason: 'other-site', host: 'login.idp.example' });
+    expect(v.vaults.flatMap((x) => x.candidates).map((c) => c.title)).toEqual(['Shop']);
+    expect(app.requests.some((r) => r.host === 'login.idp.example')).toBe(false);
+  });
+
+  it('is never filled, copied or coded into, even if a request claims a confirmation', async () => {
+    injector.list = [top(), IDP];
+    const [shop] = (await view()).vaults.flatMap((x) => x.candidates);
+    // the frame's own logins were never listed: any ref of them is unknown here
+    for (const request of [
+      { type: 'fill', instance: A, ref: 'idp-ref', confirmed: true },
+      { type: 'fill-code', instance: A, ref: 'idp-ref' },
+      { type: 'copy', instance: A, ref: 'idp-ref', what: 'password', confirmed: true },
+    ] as const) {
+      expect((await controller.handle(request)).outcome).toEqual({ kind: 'failed', code: 'NOT_FOUND' });
+    }
+    // a confirmed fill of the page's own login goes into the top document, never into the frame
+    await controller.handle({ type: 'fill', instance: A, ref: shop!.ref, confirmed: true });
+    await controller.handle({ type: 'fill-code', instance: A, ref: shop!.ref });
+    expect(injector.calls.length).toBeGreaterThan(0);
+    expect(injector.calls.every((c) => c.target.frameId === 0 && c.origin === SHOP)).toBe(true);
+    expect(app.requests.filter((r) => r.type === 'secret' || r.type === 'copy')
+      .every((r) => r.host === 'shop.example')).toBe(true);
+  });
+
+  it('a frame of another site that takes the focus never takes over a top page with a password field', async () => {
+    injector.list = [top({ login: true }), IDP];
+    const v = await view();
+    expect(v.frameRefused).toBeUndefined();
+    expect(v.page?.origin).toBe(SHOP);
   });
 });
 
@@ -322,54 +281,32 @@ describe('frames that are never filled', () => {
   it('a sandboxed frame (opaque origin) gets nothing: the top page\'s logins and a notice', async () => {
     injector.list = [top(), frame({ frameId: 3, origin: 'null', login: true, focused: true })];
     const v = await view();
-    expect(v.page?.origin).toBe('https://shop.example');
-    expect(v.frame).toBeUndefined();
-    expect(v.frameRefused).toBe('sandboxed');
+    expect(v.page?.origin).toBe(SHOP);
+    expect(v.frameRefused).toEqual({ reason: 'sandboxed' });
     expect(app.requests.filter((r) => r.type === 'candidates').map((r) => r.host)).toEqual(['shop.example']);
     const [shop] = v.vaults.flatMap((x) => x.candidates);
     await controller.handle({ type: 'fill', instance: A, ref: shop!.ref, confirmed: false });
     expect(injector.calls.every((c) => c.target.frameId === 0)).toBe(true);
   });
 
-  it('an <iframe sandbox> keeping its origin, about:srcdoc, data: and blob: documents are refused', async () => {
-    injector.list = [top(), frame({ frameId: 3, own: false, login: true })];
-    expect(await view()).toMatchObject({ page: { origin: 'https://shop.example' }, frameRefused: 'sandboxed' });
-    expect(app.requests.some((r) => r.host === 'login.idp.example')).toBe(false);
-  });
-
-  it('a frame of another origin while the top document holds a sandboxed frame (or cannot tell)', async () => {
-    injector.list = [top(), IDP];
-    injector.sandboxed = true;
-    expect(await view()).toMatchObject({ page: { origin: 'https://shop.example' }, frameRefused: 'sandboxed' });
-    injector.sandboxed = null;
-    expect(await view()).toMatchObject({ page: { origin: 'https://shop.example' }, frameRefused: 'sandboxed' });
-    expect(app.requests.some((r) => r.host === 'login.idp.example')).toBe(false);
-  });
-
-  it('a frame nested in another frame', async () => {
-    injector.list = [top(), frame({ frameId: 3, login: true, child: false })];
-    expect(await view()).toMatchObject({ page: { origin: 'https://shop.example' }, frameRefused: 'sandboxed' });
-  });
-
-  it('a frame of another origin where the browser has no IntersectionObserver v2 (Firefox)', async () => {
-    injector.list = [top(), { ...IDP, v2: false }];
-    const v = await view();
-    expect(v).toMatchObject({ page: { origin: 'https://shop.example' }, frameRefused: 'unchecked' });
-    expect(v.frame).toBeUndefined();
-    expect(app.requests.some((r) => r.host === 'login.idp.example')).toBe(false);
+  it('an <iframe sandbox>, about:srcdoc, data: and blob: documents, and a nested frame are refused', async () => {
+    for (const refused of [frame({ frameId: 3, origin: SHOP, own: false, login: true }),
+      frame({ frameId: 3, origin: SHOP, child: false, login: true })]) {
+      injector.list = [top(), refused];
+      expect(await view()).toMatchObject({ page: { origin: SHOP }, frameRefused: { reason: 'sandboxed' } });
+    }
   });
 
   it('without access to the frames, only the top document', async () => {
     injector.framesFail = true;
     const v = await view();
-    expect(v.page?.origin).toBe('https://shop.example');
-    expect(v.frame).toBeUndefined();
+    expect(v.page?.origin).toBe(SHOP);
     expect(v.frameRefused).toBeUndefined();
   });
 
   it('a sandboxed top document stays refused, whatever its frames say', async () => {
     injector.topOrigin = 'null';
-    injector.list = [top({ origin: 'null' }), IDP];
+    injector.list = [top({ origin: 'null' }), SAME];
     const v = await view();
     expect(v.pageProblem).toBe('origin-mismatch');
     expect(app.requests).toEqual([]);

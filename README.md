@@ -93,20 +93,17 @@ section "Browser bridge" (the protocol).
       at the first fill). An identity's address, phone and birth date, and every identity on an `http` page
       (which the popup marks as not secure), need a second click in the popup that names them.
     * Each fill counts as one secret of the app's budgets and shows in the app as it happens.
-  * **Logins inside frames** (an embedded sign-in, such as an identity provider's login inside a shop): when
-    the top page has no focused field and no password field of its own, and exactly one frame has the focused
-    field (else exactly one frame has a password field), the popup offers the logins of **that frame's own
-    origin**, never the top page's. A frame of the top page's origin is filled like the page itself. A frame of
-    **another origin** is named with the top page ("The login form is in a frame of `login.idp.example`, inside
-    the page `shop.example`"), and *Fill* and *Fill code* there need a second click on a confirmation that names
-    both ("Fill into `login.idp.example`, a frame inside the page `shop.example`?"); *Search in Hatchlock*,
-    *Save* and *Generate* are not offered there. Only frames that are direct children of the top page are filled.
-    Never filled: sandboxed frames and opaque origins; frames without an address of their own (`about:srcdoc`,
-    `about:blank`, `data:`, `blob:`); a frame of another origin while the top page holds any `<iframe sandbox>`
-    (or a frame the extension cannot account for); and, in Firefox (no IntersectionObserver v2), any frame of
-    another origin. The popup says so. A frame of another site can only be reached where the browser lets the
-    extension read that site (with the inline menu's optional site access; `activeTab` alone grants the top
-    page's origin).
+  * **Logins inside frames of the same site**: when the top page has no focused field and no password field
+    of its own, and exactly one frame has the focused field (else exactly one frame has a password field), and
+    that frame has **the top page's own origin** and is a direct child of it, the popup offers that origin's logins
+    and Fill, the code, copies, Save and Generate act on that frame's document. **A login form in a frame of
+    another site** (an identity provider's sign-in embedded in a shop) is named, never filled: "The login form is
+    in a frame of `login.idp.example` … Open `login.idp.example` directly to fill it." The reason: a page can put
+    a frame of another site into a sandbox that keeps that site's origin (an `<iframe sandbox>` whose attribute it
+    removes after loading, or its own CSP `sandbox`, which the frame inherits), which switches off that site's own
+    defences and which neither the frame nor the extension can see. Sandboxed frames, opaque origins, frames nested
+    in other frames and frames without an address of their own (`about:srcdoc`, `about:blank`, `data:`, `blob:`)
+    are never filled either; the popup says so.
   * *Disconnect this browser* deletes the key here and tells the app.
   * *Settings* opens the settings page.
 * **Menu inside the page** (off by default; turn it on in the settings): a small Hatchlock button
@@ -215,28 +212,17 @@ popup ──▶ background ── native messaging ──▶ hatchlock-bridge (r
   reach) describes each document; the frame and its document id or frame id come from the browser's
   injection results, never from the page, and there is no message channel a frame could use to name itself.
   A frame is offered only while the top page passes the probe above, only if the top page itself has neither a
-  focused nor a password field (a frame that takes the focus cannot take the popup over), only if it is a
-  direct child of the top document (`parent === top`), its `self.origin` is an http or https origin, its
-  address has exactly that origin and it sits in no `<iframe sandbox>` it can see; its logins are looked up for
-  that origin.
-  * **A frame of another origin** cannot see the `<iframe sandbox="allow-same-origin …">` it sits in (its
-    `frameElement` is null), and such a sandbox switches off the embedded site's own defences (frame busting).
-    So the top document is asked whether it holds any `<iframe>` with a `sandbox` attribute, shadow trees
-    included (closed ones through the browser's extension API); if it does, or if it holds more child frames
-    than the search finds, no frame of another origin is filled on that page. This is asked again before the
-    form check and before the write. Such a frame also needs IntersectionObserver v2 (Chromium), which sees
-    what the embedding page paints over the frame; Firefox has none, so there a frame of another origin is
-    never filled. Every fill into it needs the confirmation naming both hosts.
-  * **At the click,** the tab must still show the top page's origin, the fill goes into exactly the probed
-    frame document (Chrome: its `documentId`, so a frame that navigated is gone; Firefox: the frame id, and the
-    script checks `self.origin`), and the script checks again, before any write, that it runs in a direct child
-    of the top document, with its own address and no visible sandbox (and, for another origin, with
-    IntersectionObserver v2).
-  * **Limits:** a frame of a malicious page can make itself the one offered when the top page has no login
-    form, but it only ever gets the logins of its own origin, named in the popup. In Firefox, frame ids survive
-    a navigation, so a frame that navigates to another page of the same origin between the lookup and the fill
-    is filled there (the same origin's logins, as for the top document). A sandbox the frame's own site sets
-    through its CSP while keeping its origin is that site's own choice and is not detected.
+  focused nor a password field (a frame that takes the focus cannot take the popup over), and only if it has
+  exactly the top page's origin, is a direct child of the top document (`parent === top`), its address has
+  exactly that origin and its frame element carries no `sandbox` attribute. The background refuses any other
+  frame target (`FRAME_REFUSED`), and the fill script refuses on its own, before any write, unless it runs in a
+  direct child of the top document whose frame element it can see (which the browser shows only to a document
+  of the parent's origin), with no `sandbox` attribute on it and its own address. At the click the tab must
+  still show the top page's origin, and the fill goes into exactly the probed frame document (Chrome: its
+  `documentId`, so a frame that navigated is gone; Firefox: the frame id, and the script checks `self.origin`).
+  **Limits:** frames of another site are not filled at all, since their sandbox flags cannot be verified. In
+  Firefox, frame ids survive a navigation, so a frame that navigates to another page of the same origin between
+  the lookup and the fill is filled there (the same origin's logins, as for the top document).
 * **Field checks:** every target must be an enabled, writable input, connected, fully inside the
   viewport, at least 8x8 pixels and `visibility: visible`. The field and every ancestor in the
   **flat tree** (through slots and shadow hosts, closed shadow roots included through the
