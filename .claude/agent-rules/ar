@@ -64,7 +64,8 @@ protected() {
 }
 has_head() { git rev-parse --verify -q HEAD >/dev/null 2>&1; }
 start_commit() { cat "$note/start-commit" 2>/dev/null; }
-tree_hash() { ar_content_hash "$(start_commit)"; }
+# The start commit is part of it: after sync_start the same diff sits on a newer base.
+tree_hash() { printf "%s-%s\n" "$(start_commit)" "$(ar_content_hash "$(start_commit)")"; }
 flag() { grep -qx "$1" "$note/flags" 2>/dev/null; }
 class() { cat "$note/class" 2>/dev/null || echo normal; }
 need_note() { [ -n "$note" ] && [ -f "$note/start-commit" ] || die "no branch note for \"${branch:-detached HEAD}\": run ar start first"; }
@@ -177,6 +178,105 @@ judge() {  # judge <kind> <key> <name> <timeout> <cmd>
     passes-baseline) echo "  (fails exactly as in the baseline; judge whether that includes the error your task fixes)" ;;
   esac
   case "$verdict" in passes|passes-baseline) return 0 ;; *) return 1 ;; esac
+}
+
+# --- base branch: the work is brought up to date with it before it finishes -------------------
+short() { git rev-parse --abbrev-ref "$1" 2>/dev/null || echo "$1"; }
+# The branch this work merges into, among the default branch (origin/HEAD), main, master and the
+# other protected branches: those that contain the start commit (the work was cut from them; a
+# branch stacked on another agent branch, or started after an own commit, has none and is not
+# synced). If several do: the default branch, else the one the branch reflog says it was created
+# from, else none (ambiguous: no sync). Of a local ref and its origin ref the strictly newer one
+# counts; no fetch. Prints a full ref.
+base_ref() {
+  local b l r st def created cands="" n=0 pick=""
+  st="$(start_commit)"; [ -n "$st" ] || return 1
+  def="$(git symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##')"
+  created="$(git reflog show --format=%gs "refs/heads/$branch" 2>/dev/null | tail -n 1 |
+             perl -ne 'print $1 if m{^branch: Created from (?:refs/heads/|refs/remotes/origin/|origin/)?(\S+)}')"
+  while IFS= read -r b; do
+    [ -n "$b" ] && [ "$b" != "$branch" ] || continue
+    l="refs/heads/$b"; r="refs/remotes/origin/$b"
+    git show-ref --verify -q "$l" || l=""
+    git show-ref --verify -q "$r" || r=""
+    if [ -n "$l" ] && [ -n "$r" ]; then
+      if [ "$(git rev-parse "$r")" != "$(git rev-parse "$l")" ] && git merge-base --is-ancestor "$l" "$r" 2>/dev/null; then l="$r"; fi
+    elif [ -z "$l" ]; then l="$r"; fi
+    [ -n "$l" ] && git merge-base --is-ancestor "$st" "$l" 2>/dev/null || continue
+    n=$((n+1)); cands="$cands$b$TAB$l
+"
+    { [ -n "$def" ] && [ "$b" = "$def" ]; } && pick="$l"
+  done <<< "$({ printf '%s\n' "$def"; printf 'main\nmaster\n'; cfgq '(.protected_branches // [])[]'; } | awk 'NF && !seen[$0]++')"
+  [ -n "$pick" ] || [ -z "$created" ] || pick="$(printf '%s' "$cands" | awk -F'\t' -v c="$created" '$1 == c { print $2; exit }')"
+  [ -n "$pick" ] || [ "$n" != 1 ] || pick="$(printf '%s' "$cands" | cut -f2)"
+  [ -n "$pick" ] || return 1
+  echo "$pick"
+}
+# The base's new commits (start..m) were brought in by a rebase or a merge, and none of them was
+# ever part of this branch: in the branch reflog (oldest first), no tip before the first one that
+# contains m shares a commit with m beyond the start commit, and that first tip is a rebase or a
+# merge commit whose first parent lacks m. So moving a ref can never hide own work from the diff.
+# Without a reflog nothing is proven: the start commit stays.
+# The base itself must have moved from the start commit to m only by ways that bring in work from
+# elsewhere: on a local branch a pull or a merge (not a commit, reset, branch -f, or a push or
+# fetch from "."), on an origin ref a fetch, pull or push. Its reflog must cover that stretch.
+# Known gap: own work first committed on another branch and merged into the base still passes.
+base_moved_cleanly() {  # base_moved_cleanly <start> <base ref> <m>
+  local s="$1" ref="$2" m="$3" t msg covered=0
+  while read -r t msg; do
+    [ -n "$t" ] || continue
+    if git merge-base --is-ancestor "$t" "$s" 2>/dev/null; then covered=1; continue; fi
+    git merge-base --is-ancestor "$t" "$m" 2>/dev/null || continue
+    case "$ref:$msg" in
+      refs/heads/*:"merge "*|refs/heads/*:"commit (merge)"*|refs/heads/*:"pull"*) ;;
+      refs/heads/*:"commit"*)  # an empty commit (e.g. to trigger a deploy) hides nothing
+        [ "$(git rev-parse -q --verify "$t^{tree}")" = "$(git rev-parse -q --verify "$t^1^{tree}" 2>/dev/null)" ] || return 1 ;;
+      refs/remotes/*:"fetch"*|refs/remotes/*:"pull"*|refs/remotes/*:"update by push"*) ;;
+      *) return 1 ;;
+    esac
+    case "$msg" in "pull . "*|"pull ."|"fetch . "*) return 1 ;; esac
+  done <<< "$(git reflog show --format='%H %gs' "$ref" 2>/dev/null | perl -e 'print reverse <STDIN>')"
+  [ $covered = 1 ]
+}
+synced_cleanly() {  # synced_cleanly <start> <base ref> <m>
+  local s="$1" base="$2" m="$3" t msg mb ts born oldest
+  # the branch reflog must reach back to ar start, or expiring it could remove the proof
+  born="$(perl -e 'print +(stat shift)[9] // ""' "$note/baseline.txt" 2>/dev/null)"
+  oldest="$(git reflog show --date=unix --format=%gd "refs/heads/$branch" 2>/dev/null | tail -n 1 | sed -n 's/.*@{\([0-9]*\)}$/\1/p')"
+  [ -n "$born" ] && [ -n "$oldest" ] && [ "$oldest" -le "$born" ] || return 1
+  base_moved_cleanly "$s" "$base" "$m" || return 1
+  while read -r t msg; do
+    [ -n "$t" ] || continue
+    if git merge-base --is-ancestor "$m" "$t" 2>/dev/null; then
+      case "$msg" in
+        rebase*) return 0 ;;
+        merge*|"commit (merge)"*)
+          git rev-parse -q --verify "$t^2" >/dev/null 2>&1 && ! git merge-base --is-ancestor "$m" "$t^1" 2>/dev/null && return 0
+          return 1 ;;
+        *) return 1 ;;
+      esac
+    fi
+    mb="$(git merge-base "$t" "$m" 2>/dev/null)" || continue
+    git merge-base --is-ancestor "$mb" "$s" 2>/dev/null || return 1
+  done <<< "$(git reflog show --format='%H %gs' "refs/heads/$branch" 2>/dev/null | perl -e 'print reverse <STDIN>')"
+  return 1
+}
+# After a rebase onto the base or a merge of it, the start commit moves to the new fork point:
+# diff, review size and verify results then cover this branch's own work, not the base's.
+sync_start() {
+  local base s m
+  [ -n "$note" ] && [ -f "$note/start-commit" ] && has_head || return 0
+  base="$(base_ref)" || return 0
+  s="$(start_commit)"; m="$(git merge-base HEAD "$base" 2>/dev/null)" || return 0
+  [ -n "$m" ] && [ "$m" != "$s" ] && [ "$m" != "$(git rev-parse HEAD)" ] || return 0
+  git merge-base --is-ancestor "$s" "$m" 2>/dev/null || return 0
+  if ! synced_cleanly "$s" "$base" "$m"; then
+    [ -f "$note/sync-refused-$m" ] || { : > "$note/sync-refused-$m"
+      echo "ar: start commit kept: the branch reflog does not show $(short "$base")'s new commits arriving by a rebase or merge, so diff and review still include them" >&2; }
+    return 0
+  fi
+  echo "$m" > "$note/start-commit"
+  echo "ar: start commit moved to $(git rev-parse --short "$m") (the branch now builds on newer $(short "$base")); verify again" >&2
 }
 
 # --- start ----------------------------------------------------------------------------------
@@ -364,10 +464,24 @@ numstat_lines() {  # numstat_lines <from> [<to>]
 diff_lines() { numstat_lines "$(start_commit)" HEAD; }
 deleted_tests() { git diff --diff-filter=D --name-only "$(start_commit)" HEAD -- . 2>/dev/null | grep -E "$TESTS_RE" || true; }
 review_needed() { [ "$(class)" = risky ] || [ "$(diff_lines)" -gt 200 ]; }
+# The branch's own diff, normalised (no index lines, no hunk positions) to compare it across a
+# sync with the base.
+own_patch() {
+  git diff "$1" "$2" -- . "${LOCKS[@]}" ':(exclude)PLAN.md' ':(exclude)PROGRESS.md' ':(exclude)tmp' 2>/dev/null |
+    perl -ne 'next if /^index /; s/^@@ [^@]* @@/@@/; print'
+}
 # A review counts for the commit it was recorded at, plus at most 50 changed lines after it.
+# If the start commit moved since (sync with the base), the own diff at the review is compared
+# with the own diff now: the base's changes do not count, rewritten history does not void it.
 review_current() {
-  local r; r="$(cat "$note/reviewed" 2>/dev/null)"
-  [ -n "$r" ] && git merge-base --is-ancestor "$r" HEAD 2>/dev/null && [ "$(numstat_lines "$r" HEAD)" -le 50 ]
+  local r rs; r="$(cat "$note/reviewed" 2>/dev/null)"; [ -n "$r" ] || return 1
+  rs="$(cat "$note/reviewed-start" 2>/dev/null)"
+  if [ -z "$rs" ] || [ "$rs" = "$(start_commit)" ]; then
+    git merge-base --is-ancestor "$r" HEAD 2>/dev/null && [ "$(numstat_lines "$r" HEAD)" -le 50 ]
+    return
+  fi
+  git cat-file -e "$r^{commit}" 2>/dev/null && git cat-file -e "$rs^{commit}" 2>/dev/null || return 1
+  [ "$(diff <(own_patch "$rs" "$r") <(own_patch "$(start_commit)" HEAD) | grep -c '^[<>]')" -le 50 ]
 }
 
 # Plan approval (core step 4). PLAN.md may carry exactly one approval, on its first line:
@@ -454,7 +568,7 @@ cmd_review_done() {
     "") [ "$(cat tmp/review/MODE 2>/dev/null)" != plan ] || die "review-done: tmp/review/ holds a plan review — record it with ar review-done --plan approve|user; for the code review run ar review-prep first" ;;
     *) die "review-done: unknown argument $1 (ar review-done [--plan approve|user])" ;;
   esac
-  git rev-parse HEAD > "$note/reviewed"; echo "Review recorded for $(git rev-parse --short HEAD)."
+  git rev-parse HEAD > "$note/reviewed"; start_commit > "$note/reviewed-start"; echo "Review recorded for $(git rev-parse --short HEAD)."
 }
 
 # --- next -----------------------------------------------------------------------------------
@@ -465,6 +579,16 @@ wait_user() { say "finish: End state: $1"; [ -n "${2:-}" ] && say "$2"; exit 20;
 cmd_next() {
   [ $cfg_ok -eq 1 ] || wait_user "not done" ".agent-rules.json is not valid JSON; the user must fix it (ar doctor). Name it under \"Open items\"."
   entries_ok 2>/dev/null || wait_user "not done" "invariants in .agent-rules.json are malformed (ar doctor); the user must fix them. Name it under \"Open items\"."
+  local gd; gd="$(git rev-parse --git-dir 2>/dev/null)"
+  [ -f "$gd/rebase-apply/applying" ] &&
+    act "git am is in progress: resolve the conflicts, git add <files>, git am --continue (or git am --abort to go back), then ar verify"
+  { [ -d "$gd/rebase-merge" ] || [ -d "$gd/rebase-apply" ]; } &&
+    act "a rebase is in progress: resolve the conflicts, git add <files>, git rebase --continue (or git rebase --abort to go back), then ar verify"
+  local op
+  for op in merge:MERGE_HEAD cherry-pick:CHERRY_PICK_HEAD revert:REVERT_HEAD; do
+    git rev-parse -q --verify "${op#*:}" >/dev/null 2>&1 &&
+      act "a ${op%%:*} is in progress: resolve the conflicts, git add <files>, git $([ "${op%%:*}" = merge ] && echo commit || echo "${op%%:*} --continue") (or git ${op%%:*} --abort to go back), then ar verify"
+  done
   [ -n "$branch" ] || act "detached HEAD — switch to a working branch (git switch -c agent/<topic>)"
   has_head || act "the branch has no commit yet — make an initial commit"
   if [ -z "$note" ] || [ ! -f "$note/start-commit" ]; then
@@ -513,6 +637,21 @@ cmd_next() {
   [ -z "$d" ] || act "uncommitted changes ($(printf '%s' "$d" | head -n 5 | tr '\n' ' ')): run the slice's check command (ar check --slice \"<cmd>\"), then commit only the files of your task"
   [ -n "$(git diff --name-only "$(start_commit)" HEAD "${EXCL[@]}")" ] ||
     act "no committed change since the start commit: build the first slice — or, if the task needs no file change, finish with End state: done"
+
+  # Up to date with the base: conflicts are resolved and checked here, not at merge time.
+  local base behind own unpushed
+  if base="$(base_ref)"; then
+    behind="$(git rev-list --count "HEAD..$base" 2>/dev/null || echo 0)"
+    own="$(git rev-list --count "$base..HEAD" 2>/dev/null || echo 0)"
+    # own = 0: everything is already part of the base (merged); nothing to bring up to date
+    if [ "${behind:-0}" -gt 0 ] && [ "${own:-0}" -gt 0 ]; then
+      unpushed="$(git rev-list --count "$base..HEAD" --not --remotes 2>/dev/null || echo 0)"
+      if [ "$own" = "$unpushed" ]; then
+        act "the branch is $behind commit(s) behind $(short "$base"): git rebase $(short "$base") (nothing of it is pushed yet, so no force push is needed), resolve conflicts, then ar verify"
+      fi
+      act "the branch is $behind commit(s) behind $(short "$base") and already pushed: git merge $(short "$base") (a rebase would need a force push), resolve conflicts, then ar verify"
+    fi
+  fi
 
   local h v fails
   h="$(tree_hash)"
@@ -859,6 +998,7 @@ cmd_cleanup() {
 sub="${1:-next}"; [ $# -gt 0 ] && shift
 # The commit the note last saw: lineage_notes finds renamed branches by it.
 [ -n "$note" ] && [ -f "$note/start-commit" ] && git rev-parse HEAD > "$note/head" 2>/dev/null
+case "$sub" in check|verify|review-prep|review-done|next|status|report) sync_start ;; esac
 case "$sub" in
   start) cmd_start "$@" ;;
   check) cmd_check "$@" ;;
